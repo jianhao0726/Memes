@@ -3,209 +3,1324 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Live Emotion Detector</title>
+  <title>meme-reaction-cam — Real-Time CV Meme Matcher</title>
+  <!-- Tailwind CSS for responsive layout and UI styling -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Inter & JetBrains Mono for authentic CV telemetry HUD -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
   <style>
-    :root {
-      --bg: #0f172a;
-      --card: #1e293b;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-      --accent: #38bdf8;
-      --danger: #f87171;
-    }
-
-    * { box-sizing: border-box; }
-
+    /* Custom scrollbar and subtle transitions */
     body {
-      margin: 0;
-      padding: 24px 16px;
-      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      display: flex;
-      justify-content: center;
+      background: radial-gradient(circle at 20% 20%, #f1f5f9 0%, #e2e8f0 100%);
     }
-
-    main {
-      width: 100%;
-      max-width: 920px;
-      display: grid;
-      gap: 20px;
+    .cv-hud-text {
+      color: #22ff44;
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 8px rgba(34, 255, 68, 0.35);
     }
-
-    header {
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-      align-items: center;
-      gap: 12px;
+    .meme-pop {
+      animation: memePop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
     }
-
-    h1 {
-      margin: 0;
-      font-size: 1.4rem;
-    }
-
-    #status {
-      font-size: 0.9rem;
-      color: var(--muted);
-    }
-
-    .controls {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-    }
-
-    button {
-      padding: 10px 18px;
-      border: none;
-      border-radius: 8px;
-      font-size: 0.95rem;
-      font-weight: 600;
-      cursor: pointer;
-      background: var(--accent);
-      color: #0f172a;
-    }
-
-    button:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-
-    button.secondary {
-      background: #334155;
-      color: var(--text);
-    }
-
-    .layout {
-      display: grid;
-      grid-template-columns: 1.5fr 1fr;
-      gap: 20px;
-      align-items: start;
-    }
-
-    @media (max-width: 760px) {
-      .layout { grid-template-columns: 1fr; }
-    }
-
-    .stage {
-      position: relative;
-      background: #020617;
-      border-radius: 12px;
-      overflow: hidden;
-      border: 1px solid #334155;
-    }
-
-    video {
-      width: 100%;
-      height: auto;
-      display: block;
-      transform: scaleX(-1);
-    }
-
-    #overlay {
-      position: absolute;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      pointer-events: none;
-    }
-
-    .panel {
-      background: var(--card);
-      border: 1px solid #334155;
-      border-radius: 12px;
-      padding: 18px;
-    }
-
-    .top-prediction {
-      font-size: 1.6rem;
-      font-weight: 700;
-      text-transform: capitalize;
-      margin: 0 0 4px;
-    }
-
-    .top-confidence {
-      color: var(--accent);
-      font-size: 0.95rem;
-      margin: 0 0 18px;
-    }
-
-    .bars {
-      display: grid;
-      gap: 10px;
-    }
-
-    .bar-row {
-      display: grid;
-      gap: 4px;
-    }
-
-    .bar-meta {
-      display: flex;
-      justify-content: space-between;
-      font-size: 0.85rem;
-      text-transform: capitalize;
-      color: var(--muted);
-    }
-
-    .bar-track {
-      height: 8px;
-      background: #0f172a;
-      border-radius: 999px;
-      overflow: hidden;
-    }
-
-    .bar-fill {
-      height: 100%;
-      width: 0%;
-      background: var(--accent);
-      transition: width 120ms ease-out;
-    }
-
-    #error-box {
-      display: none;
-      background: rgba(248, 113, 113, 0.12);
-      border: 1px solid var(--danger);
-      color: #fecaca;
-      padding: 12px 14px;
-      border-radius: 8px;
-      font-size: 0.9rem;
+    @keyframes memePop {
+      0% { transform: scale(0.95); opacity: 0.75; }
+      100% { transform: scale(1); opacity: 1; }
     }
   </style>
 </head>
-<body>
-  <main>
-    <header>
-      <div>
-        <h1>Live Emotion Detector</h1>
-        <div id="status">Loading model...</div>
+<body class="min-h-screen flex flex-col items-center justify-center p-2 sm:p-4 md:p-6 text-slate-800 select-none">
+
+  <!-- Main Desktop CV Window Frame (inspired by the laptop screen window in the reference) -->
+  <div class="w-full max-w-6xl bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden flex flex-col">
+
+    <!-- Top Window Titlebar -->
+    <div class="bg-slate-900 text-slate-200 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800">
+      <div class="flex items-center gap-3">
+        <!-- Traffic light dots -->
+        <div class="flex items-center gap-1.5">
+          <span class="w-3 h-3 rounded-full bg-rose-500 inline-block"></span>
+          <span class="w-3 h-3 rounded-full bg-amber-400 inline-block"></span>
+          <span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span>
+        </div>
+        <div class="flex items-center gap-2 font-mono text-xs sm:text-sm font-semibold tracking-tight">
+          <span class="text-emerald-400">detect.py</span>
+          <span class="text-slate-500">—</span>
+          <span class="text-slate-300">meme-reaction-cam</span>
+        </div>
       </div>
-      <div class="controls">
-        <button id="start-btn" disabled>Start Camera</button>
-        <button id="stop-btn" class="secondary" disabled>Stop</button>
+
+      <!-- Status Pill & Action Controls -->
+      <div class="flex items-center gap-2 sm:gap-3">
+        <div id="cvStatusBadge" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-[11px] font-mono">
+          <span id="cvStatusDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+          <span id="cvStatusText" class="text-slate-300">INITIALIZING CV...</span>
+        </div>
+
+        <button id="toggleLandmarksBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition border border-slate-700 cursor-pointer" title="Toggle Mesh & Hand Skeleton Points">
+          Skeleton: <span id="skeletonStateLabel" class="text-emerald-400 font-semibold">OFF</span>
+        </button>
+
+        <button id="openCustomizeBtn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition shadow-sm cursor-pointer flex items-center gap-1.5">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+          </svg>
+          <span>Custom Memes</span>
+        </button>
       </div>
-    </header>
+    </div>
 
-    <div id="error-box"></div>
+    <!-- Split-Screen Main Viewport (Left: Webcam + CV Overlay | Right: Matched Meme Display) -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 bg-white p-3 sm:p-5 gap-3 sm:gap-5">
 
-    <section class="layout">
-      <div class="stage">
-        <video id="webcam" autoplay playsinline muted></video>
-        <canvas id="overlay"></canvas>
+      <!-- LEFT PANE: Live Webcam Feed + Real-Time Green CV Overlay -->
+      <div class="flex flex-col">
+        <div class="flex items-center justify-between mb-1.5 px-1">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-rose-500 animate-ping"></span>
+            Live Reaction Camera
+          </span>
+          <div class="flex items-center gap-2">
+            <button id="mirrorBtn" class="text-xs text-slate-500 hover:text-slate-800 font-medium underline cursor-pointer">Mirror: ON</button>
+            <button id="retryCamBtn" class="hidden text-xs text-emerald-600 hover:text-emerald-700 font-semibold underline cursor-pointer">Enable Webcam</button>
+          </div>
+        </div>
+
+        <!-- 4:3 Aspect Webcam Container -->
+        <div id="cameraViewport" class="relative w-full aspect-[4/3] bg-slate-950 rounded-xl overflow-hidden border-2 border-slate-200 shadow-inner">
+          <!-- Hidden raw video element -->
+          <video id="webcamVideo" autoplay playsinline muted class="w-full h-full object-cover hidden"></video>
+
+          <!-- Output Canvas (draws mirrored video + green face bounding box + optional landmarks) -->
+          <canvas id="cvCanvas" class="w-full h-full object-cover block"></canvas>
+
+          <!-- Top-Left Neon Green CV Telemetry Debug Overlay (matching the green terminal readout in the photo) -->
+          <div class="absolute top-2.5 left-3 pointer-events-none font-mono text-[11px] sm:text-xs leading-tight sm:leading-snug cv-hud-text font-bold tracking-tight">
+            <div id="hudPoseLabel" class="text-sm sm:text-base font-extrabold">neutral_stare</div>
+            <div id="hudConfidence">conf: 0.98</div>
+            <div id="hudFps">fps: 30.0 | lat: 14ms</div>
+            <div class="mt-1 opacity-95 text-[10px] sm:text-[11px] font-semibold space-y-0.5">
+              <div id="hudScorePeace">peace_sign: 0.00</div>
+              <div id="hudScoreShock">shocked_face: 0.00</div>
+              <div id="hudScoreSmile">big_smile: 0.00</div>
+              <div id="hudScoreThink">thinking_chin: 0.00</div>
+              <div id="hudScoreThumb">thumbs_up: 0.00</div>
+              <div id="hudFaceBox">bbox: [0, 0, 0, 0]</div>
+            </div>
+          </div>
+
+          <!-- Camera Fallback Banner (shown if camera is blocked or unavailable) -->
+          <div id="cameraFallbackBanner" class="hidden absolute bottom-3 left-3 right-3 bg-slate-900/90 backdrop-blur-md text-white p-3 rounded-xl border border-slate-700 flex items-center justify-between gap-2 text-xs">
+            <div>
+              <p class="font-semibold text-amber-300">Camera access unavailable or denied</p>
+              <p class="text-slate-300 text-[11px]">Running interactive simulation mode — click any pose below or grant camera permissions.</p>
+            </div>
+            <button id="bannerCamRetryBtn" class="shrink-0 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-semibold text-white cursor-pointer">
+              Retry Cam
+            </button>
+          </div>
+        </div>
       </div>
 
-      <aside class="panel">
-        <p class="top-prediction" id="top-label">—</p>
-        <p class="top-confidence" id="top-conf">Waiting for webcam</p>
-        <div class="bars" id="bars"></div>
-      </aside>
-    </section>
-  </main>
+      <!-- RIGHT PANE: Matched Reaction Meme Display -->
+      <div class="flex flex-col">
+        <div class="flex items-center justify-between mb-1.5 px-1">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">
+            Matched Reaction Output
+          </span>
+          <span id="matchSourceBadge" class="text-xs font-mono font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+            AUTO-MATCH ACTIVE
+          </span>
+        </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/blazeface@0.0.7"></script>
-  <script src="./app.js"></script>
+        <!-- 4:3 Meme Display Frame matching left camera dimensions -->
+        <div id="memeDisplayCard" class="relative w-full aspect-[4/3] bg-slate-50 rounded-xl overflow-hidden border-2 border-slate-200 shadow-inner flex items-center justify-center">
+          <!-- High-detail Canvas / Uploaded Image Display -->
+          <img id="customMemeImg" alt="Matched Meme" class="hidden w-full h-full object-contain bg-black meme-pop" />
+          <canvas id="memeArtCanvas" class="w-full h-full object-contain block meme-pop"></canvas>
+
+          <!-- Bottom Floating Caption Pill -->
+          <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between bg-white/95 backdrop-blur-sm px-3.5 py-2 rounded-xl shadow-md border border-slate-200/80">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span id="memeEmoji" class="text-2xl shrink-0">😐</span>
+              <div class="truncate">
+                <div id="memeTitle" class="text-xs sm:text-sm font-extrabold text-slate-900 truncate">Blank Stare / Bruh</div>
+                <div id="memeSubtitle" class="text-[11px] text-slate-500 truncate">Default neutral expression detected</div>
+              </div>
+            </div>
+            <span id="memeCodeTag" class="shrink-0 font-mono text-[11px] font-bold px-2 py-1 rounded-md bg-slate-900 text-emerald-400">
+              neutral_stare
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Pose Trigger & Demo Bar -->
+    <div class="bg-slate-50 border-t border-slate-200 px-3 sm:px-5 py-3">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+        <span class="text-xs font-semibold text-slate-600">
+          Detected Poses &amp; Manual Test Triggers <span class="text-slate-400 font-normal">(Hold gesture in front of cam or click to preview)</span>
+        </span>
+        <button id="resumeAutoBtn" class="hidden text-xs font-semibold text-emerald-700 bg-emerald-100 hover:bg-emerald-200 px-2.5 py-1 rounded-md transition cursor-pointer">
+          ↺ Resume Live CV Detection
+        </button>
+      </div>
+
+      <div id="poseButtonsGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+        <!-- Populated dynamically by JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Meme Upload Modal Drawer -->
+  <div id="customizeModal" class="hidden fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h2 class="text-base sm:text-lg font-extrabold text-slate-900">Customize Reaction Memes</h2>
+          <p class="text-xs text-slate-500">Upload your own JPG, PNG, or GIF memes for each face/hand gesture.</p>
+        </div>
+        <button id="closeCustomizeBtn" class="p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <div id="customMemeList" class="p-5 overflow-y-auto space-y-3">
+        <!-- Upload rows injected by JS -->
+      </div>
+
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
+        <button id="resetAllMemesBtn" class="text-xs font-semibold text-rose-600 hover:text-rose-700 cursor-pointer">
+          Reset All to Built-In Illustrations
+        </button>
+        <button id="doneCustomizeBtn" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer">
+          Done
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Application Logic + MediaPipe Tasks Vision -->
+  <script type="module">
+    import {
+      FaceLandmarker,
+      HandLandmarker,
+      FilesetResolver
+    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+    // =========================================================================
+    // 1. MEME & GESTURE DEFINITIONS (Including Peace Sign Hamster from Ref)
+    // =========================================================================
+    const MEME_CONFIGS = [
+      {
+        id: "peace_sign",
+        label: "Peace Sign",
+        emoji: "✌️",
+        title: "Peaceful Vibing Hamster",
+        subtitle: "Two fingers up — certified CS major peace pose",
+        customDataUrl: null,
+      },
+      {
+        id: "shocked_face",
+        label: "Shocked / Gasp",
+        emoji: "😲",
+        title: "Surprised Pikachu / Mind Blown",
+        subtitle: "Jaw dropped — when the code compiles on first try",
+        customDataUrl: null,
+      },
+      {
+        id: "big_smile",
+        label: "Big Smile",
+        emoji: "😄",
+        title: "Wholesome Happy Doge",
+        subtitle: "Pure serotonin & zero segmentation faults",
+        customDataUrl: null,
+      },
+      {
+        id: "thinking_chin",
+        label: "Thinking",
+        emoji: "🤔",
+        title: "Galaxy Brain / Confused Math",
+        subtitle: "Debugging O(n!) recursion at 3:00 AM",
+        customDataUrl: null,
+      },
+      {
+        id: "thumbs_up",
+        label: "Thumbs Up",
+        emoji: "👍",
+        title: "Crying Cat Thumbs Up",
+        subtitle: "Everything is fine (it is not fine)",
+        customDataUrl: null,
+      },
+      {
+        id: "neutral_stare",
+        label: "Neutral Stare",
+        emoji: "😐",
+        title: "Blank Stare / Bruh",
+        subtitle: "Staring at the terminal waiting for npm install",
+        customDataUrl: null,
+      },
+    ];
+
+    // =========================================================================
+    // 2. DOM REFERENCES & APPLICATION STATE
+    // =========================================================================
+    const videoEl = document.getElementById("webcamVideo");
+    const cvCanvas = document.getElementById("cvCanvas");
+    const cvCtx = cvCanvas.getContext("2d");
+
+    const memeArtCanvas = document.getElementById("memeArtCanvas");
+    const memeArtCtx = memeArtCanvas.getContext("2d");
+    const customMemeImg = document.getElementById("customMemeImg");
+
+    const state = {
+      faceLandmarker: null,
+      handLandmarker: null,
+      modelsReady: false,
+      cameraActive: false,
+      mirrorVideo: true,
+      showSkeleton: false,
+      activePoseId: "neutral_stare",
+      manualOverridePoseId: null,
+      // Smoothed confidence scores for stable real-time switching
+      scores: {
+        peace_sign: 0.0,
+        shocked_face: 0.0,
+        big_smile: 0.0,
+        thinking_chin: 0.0,
+        thumbs_up: 0.0,
+        neutral_stare: 0.95,
+      },
+      lastFrameTime: performance.now(),
+      fps: 30.0,
+      simTick: 0,
+    };
+
+    // =========================================================================
+    // 3. BUILT-IN HIGH-DETAIL ILLUSTRATED MEME RENDERER (HTML5 CANVAS)
+    // =========================================================================
+    function renderBuiltInMeme(poseId) {
+      const w = (memeArtCanvas.width = 800);
+      const h = (memeArtCanvas.height = 600);
+      const ctx = memeArtCtx;
+      ctx.clearRect(0, 0, w, h);
+
+      if (poseId === "peace_sign") {
+        // Inspired directly by the cute orange hamster doing a peace sign in the reference image!
+        const grad = ctx.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, "#1c1917");
+        grad.addColorStop(1, "#292524");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+
+        // Soft studio glow behind hamster
+        const glow = ctx.createRadialGradient(420, 310, 40, 420, 310, 310);
+        glow.addColorStop(0, "rgba(251, 191, 36, 0.28)");
+        glow.addColorStop(1, "rgba(251, 191, 36, 0)");
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, 0, w, h);
+
+        // Chubby Hamster Body
+        ctx.fillStyle = "#d97706";
+        ctx.beginPath();
+        ctx.ellipse(430, 360, 155, 195, -0.08, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Creamy white belly & chest fluff
+        ctx.fillStyle = "#fef3c7";
+        ctx.beginPath();
+        ctx.ellipse(395, 390, 105, 145, -0.05, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Hamster Head
+        ctx.fillStyle = "#e08215";
+        ctx.beginPath();
+        ctx.ellipse(415, 210, 130, 112, -0.05, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Chubby Cheeks
+        ctx.fillStyle = "#fde68a";
+        ctx.beginPath();
+        ctx.ellipse(345, 242, 52, 42, 0.1, 0, Math.PI * 2);
+        ctx.ellipse(475, 245, 55, 44, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rosy blush
+        ctx.fillStyle = "rgba(244, 63, 94, 0.35)";
+        ctx.beginPath();
+        ctx.ellipse(332, 248, 22, 13, 0, 0, Math.PI * 2);
+        ctx.ellipse(485, 250, 22, 13, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Cute Rounded Ears
+        ctx.fillStyle = "#b45309";
+        ctx.beginPath();
+        ctx.arc(325, 118, 34, 0, Math.PI * 2);
+        ctx.arc(505, 122, 34, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#fbcfe8";
+        ctx.beginPath();
+        ctx.arc(327, 121, 20, 0, Math.PI * 2);
+        ctx.arc(503, 125, 20, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Big shiny boba eyes
+        ctx.fillStyle = "#0f172a";
+        ctx.beginPath();
+        ctx.arc(365, 198, 21, 0, Math.PI * 2);
+        ctx.arc(458, 200, 21, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Eye catchlights
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(358, 190, 7, 0, Math.PI * 2);
+        ctx.arc(451, 192, 7, 0, Math.PI * 2);
+        ctx.arc(371, 204, 3, 0, Math.PI * 2);
+        ctx.arc(464, 206, 3, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tiny pink nose & cute 'w' mouth
+        ctx.fillStyle = "#fb7185";
+        ctx.beginPath();
+        ctx.ellipse(410, 226, 11, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = "#78350f";
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.arc(399, 236, 11, 0.1 * Math.PI, 0.9 * Math.PI);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(421, 236, 11, 0.1 * Math.PI, 0.9 * Math.PI);
+        ctx.stroke();
+
+        // Hamster's Tiny Pink Paw Making a PEACE SIGN (✌️)!
+        ctx.save();
+        ctx.translate(295, 315);
+        ctx.rotate(-0.18);
+        // V-sign fingers
+        ctx.fillStyle = "#fecdd3";
+        ctx.strokeStyle = "#fda4af";
+        ctx.lineWidth = 3;
+        // Index finger
+        ctx.beginPath();
+        ctx.roundRect(-24, -68, 18, 56, 9);
+        ctx.fill();
+        ctx.stroke();
+        // Middle finger
+        ctx.beginPath();
+        ctx.roundRect(6, -68, 18, 56, 9);
+        ctx.fill();
+        ctx.stroke();
+        // Paw palm
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 30, 25, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        drawTopBottomMemeText(ctx, w, h, "WHEN THE CODE RUNS", "PEACE OUT ✌️");
+
+      } else if (poseId === "shocked_face") {
+        // Surprised Yellow Electric Mouse Reaction
+        ctx.fillStyle = "#fef08a";
+        ctx.fillRect(0, 0, w, h);
+
+        // Dramatic zoom lines
+        ctx.strokeStyle = "rgba(234, 179, 8, 0.35)";
+        ctx.lineWidth = 6;
+        for (let i = 0; i < 24; i++) {
+          const angle = (i / 24) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(w / 2 + Math.cos(angle) * 180, h / 2 + Math.sin(angle) * 180);
+          ctx.lineTo(w / 2 + Math.cos(angle) * 480, h / 2 + Math.sin(angle) * 480);
+          ctx.stroke();
+        }
+
+        // Pointed Ears with black tips
+        ctx.fillStyle = "#facc15";
+        ctx.beginPath();
+        ctx.moveTo(270, 220);
+        ctx.lineTo(185, 70);
+        ctx.lineTo(345, 165);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(530, 220);
+        ctx.lineTo(615, 70);
+        ctx.lineTo(455, 165);
+        ctx.closePath();
+        ctx.fill();
+
+        // Black ear tips
+        ctx.fillStyle = "#1e293b";
+        ctx.beginPath();
+        ctx.moveTo(222, 136);
+        ctx.lineTo(185, 70);
+        ctx.lineTo(255, 112);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(578, 136);
+        ctx.lineTo(615, 70);
+        ctx.lineTo(545, 112);
+        ctx.closePath();
+        ctx.fill();
+
+        // Face circle
+        ctx.fillStyle = "#facc15";
+        ctx.beginPath();
+        ctx.arc(400, 315, 175, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Red electric cheeks
+        ctx.fillStyle = "#ef4444";
+        ctx.beginPath();
+        ctx.arc(275, 345, 34, 0, Math.PI * 2);
+        ctx.arc(525, 345, 34, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Wide shocked eyes
+        ctx.fillStyle = "#0f172a";
+        ctx.beginPath();
+        ctx.arc(335, 275, 26, 0, Math.PI * 2);
+        ctx.arc(465, 275, 26, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(328, 267, 9, 0, Math.PI * 2);
+        ctx.arc(458, 267, 9, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Classic :O open mouth
+        ctx.fillStyle = "#991b1b";
+        ctx.beginPath();
+        ctx.ellipse(400, 375, 38, 48, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#f87171";
+        ctx.beginPath();
+        ctx.ellipse(400, 395, 24, 20, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        drawTopBottomMemeText(ctx, w, h, "PRODUCTION SERVER:", "WAIT WHAT?!");
+
+      } else if (poseId === "big_smile") {
+        // Wholesome Happy Doge / Shiba Smile
+        const bg = ctx.createLinearGradient(0, 0, 0, h);
+        bg.addColorStop(0, "#bae6fd");
+        bg.addColorStop(1, "#e0f2fe");
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+
+        // Shiba Ears
+        ctx.fillStyle = "#d97706";
+        ctx.beginPath();
+        ctx.moveTo(255, 230);
+        ctx.lineTo(275, 95);
+        ctx.lineTo(365, 180);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(545, 230);
+        ctx.lineTo(525, 95);
+        ctx.lineTo(435, 180);
+        ctx.closePath();
+        ctx.fill();
+
+        // Shiba Head
+        ctx.fillStyle = "#f59e0b";
+        ctx.beginPath();
+        ctx.ellipse(400, 320, 175, 165, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // White Shiba muzzle & cheeks
+        ctx.fillStyle = "#fffbeb";
+        ctx.beginPath();
+        ctx.ellipse(400, 365, 138, 105, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Happy curved ^_^ eyes
+        ctx.strokeStyle = "#1e293b";
+        ctx.lineWidth = 10;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.arc(335, 285, 26, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(465, 285, 26, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.stroke();
+
+        // Eyebrow dots
+        ctx.fillStyle = "#fef3c7";
+        ctx.beginPath();
+        ctx.arc(340, 242, 12, 0, Math.PI * 2);
+        ctx.arc(460, 242, 12, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Big Happy Smile + Pink Tongue
+        ctx.fillStyle = "#1e293b";
+        ctx.beginPath();
+        ctx.ellipse(400, 330, 22, 15, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#f43f5e";
+        ctx.beginPath();
+        ctx.arc(400, 372, 48, 0, Math.PI);
+        ctx.fill();
+
+        drawTopBottomMemeText(ctx, w, h, "ALL TEST CASES PASSED", "SUCH WOW, VERY HAPPY");
+
+      } else if (poseId === "thinking_chin") {
+        // Galaxy Brain / Confused Math Equations Meme
+        ctx.fillStyle = "#0f172a";
+        ctx.fillRect(0, 0, w, h);
+
+        // Floating Neon Math & Big-O Equations
+        ctx.fillStyle = "rgba(56, 189, 248, 0.45)";
+        ctx.font = "bold 24px 'JetBrains Mono', monospace";
+        ctx.fillText("∫ e^(iπ) + 1 = 0", 55, 130);
+        ctx.fillText("O(n log n) vs O(2^n)", 475, 145);
+        ctx.fillText("∇ × E = -∂B/∂t", 60, 460);
+        ctx.fillText("∑ (x_i - μ)² / N", 510, 450);
+        ctx.fillText("segfault (core dumped)", 485, 270);
+
+        // Thinking Emoji / Character Silhouette
+        ctx.fillStyle = "#fbbf24";
+        ctx.beginPath();
+        ctx.arc(385, 305, 145, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Skeptical Raised Eyebrow + Side-eye
+        ctx.strokeStyle = "#1e293b";
+        ctx.lineWidth = 9;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(310, 242);
+        ctx.quadraticCurveTo(338, 218, 365, 242);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(415, 255);
+        ctx.lineTo(465, 250);
+        ctx.stroke();
+
+        // Eyes looking up-right at formulas
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(338, 275, 22, 0, Math.PI * 2);
+        ctx.arc(440, 275, 22, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#0f172a";
+        ctx.beginPath();
+        ctx.arc(346, 268, 11, 0, Math.PI * 2);
+        ctx.arc(448, 268, 11, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Thinking smirk
+        ctx.beginPath();
+        ctx.moveTo(355, 355);
+        ctx.quadraticCurveTo(395, 365, 430, 342);
+        ctx.stroke();
+
+        // Thinking Hand on Chin
+        ctx.fillStyle = "#f59e0b";
+        ctx.strokeStyle = "#b45309";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.roundRect(305, 385, 95, 42, 20);
+        ctx.fill();
+        ctx.stroke();
+        // Index finger pointing up along cheek
+        ctx.beginPath();
+        ctx.roundRect(295, 315, 24, 92, 12);
+        ctx.fill();
+        ctx.stroke();
+
+        drawTopBottomMemeText(ctx, w, h, "CALCULATING WHY IT WORKS", "DON'T TOUCH IT");
+
+      } else if (poseId === "thumbs_up") {
+        // Crying Cat Thumbs Up Meme
+        ctx.fillStyle = "#e2e8f0";
+        ctx.fillRect(0, 0, w, h);
+
+        // Cat Ears
+        ctx.fillStyle = "#64748b";
+        ctx.beginPath();
+        ctx.moveTo(260, 230);
+        ctx.lineTo(255, 100);
+        ctx.lineTo(360, 175);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.moveTo(540, 230);
+        ctx.lineTo(545, 100);
+        ctx.lineTo(440, 175);
+        ctx.closePath();
+        ctx.fill();
+
+        // Cat Head
+        ctx.fillStyle = "#94a3b8";
+        ctx.beginPath();
+        ctx.ellipse(400, 305, 165, 150, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Sad watery pleading cat eyes
+        ctx.fillStyle = "#0f172a";
+        ctx.beginPath();
+        ctx.arc(335, 285, 34, 0, Math.PI * 2);
+        ctx.arc(465, 285, 34, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Big teary shine
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(325, 274, 13, 0, Math.PI * 2);
+        ctx.arc(455, 274, 13, 0, Math.PI * 2);
+        ctx.arc(346, 297, 6, 0, Math.PI * 2);
+        ctx.arc(476, 297, 6, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Teardrops
+        ctx.fillStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.ellipse(305, 330, 8, 18, 0.2, 0, Math.PI * 2);
+        ctx.ellipse(495, 330, 8, 18, -0.2, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Wobbly sad mouth
+        ctx.strokeStyle = "#334155";
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(365, 372);
+        ctx.quadraticCurveTo(400, 352, 435, 372);
+        ctx.stroke();
+
+        // Giant Human-Style Thumbs Up in Foreground!
+        ctx.save();
+        ctx.translate(555, 415);
+        ctx.fillStyle = "#fde047";
+        ctx.strokeStyle = "#ca8a04";
+        ctx.lineWidth = 5;
+        // Thumb
+        ctx.beginPath();
+        ctx.roundRect(-22, -95, 34, 75, 16);
+        ctx.fill();
+        ctx.stroke();
+        // Fist
+        ctx.beginPath();
+        ctx.roundRect(-38, -32, 84, 82, 22);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        drawTopBottomMemeText(ctx, w, h, "DEADLINE IN 5 MINUTES", "IT'S FINE 👍");
+
+      } else {
+        // Neutral / Blank Stare ("Bruh")
+        ctx.fillStyle = "#cbd5e1";
+        ctx.fillRect(0, 0, w, h);
+
+        // Blank Deadpan Face
+        ctx.fillStyle = "#fef9c3";
+        ctx.strokeStyle = "#475569";
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.arc(400, 305, 155, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Half-lidded deadpan eyes
+        ctx.fillStyle = "#ffffff";
+        ctx.beginPath();
+        ctx.arc(340, 285, 26, 0, Math.PI * 2);
+        ctx.arc(460, 285, 26, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = "#0f172a";
+        ctx.beginPath();
+        ctx.arc(340, 289, 10, 0, Math.PI * 2);
+        ctx.arc(460, 289, 10, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Flat upper eyelids
+        ctx.fillStyle = "#fef08a";
+        ctx.fillRect(310, 255, 60, 26);
+        ctx.fillRect(430, 255, 60, 26);
+        ctx.strokeStyle = "#1e293b";
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(312, 281);
+        ctx.lineTo(368, 281);
+        ctx.moveTo(432, 281);
+        ctx.lineTo(488, 281);
+        ctx.stroke();
+
+        // Flat horizontal mouth
+        ctx.beginPath();
+        ctx.moveTo(355, 372);
+        ctx.lineTo(445, 372);
+        ctx.stroke();
+
+        drawTopBottomMemeText(ctx, w, h, "MISSING SEMICOLON ON LINE 402", "BRUH.");
+      }
+    }
+
+    function drawTopBottomMemeText(ctx, w, h, topText, bottomText) {
+      ctx.save();
+      ctx.font = "900 40px 'Inter', Impact, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#000000";
+      ctx.lineWidth = 7;
+      ctx.lineJoin = "round";
+
+      ctx.strokeText(topText, w / 2, 54);
+      ctx.fillText(topText, w / 2, 54);
+
+      ctx.strokeText(bottomText, w / 2, h - 76);
+      ctx.fillText(bottomText, w / 2, h - 76);
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // 4. UPDATE DISPLAYED MEME CARD & BOTTOM SELECTOR UI
+    // =========================================================================
+    function updateActiveMemeDisplay(poseId, isManual = false) {
+      const config = MEME_CONFIGS.find((m) => m.id === poseId) || MEME_CONFIGS[5];
+      const changed = state.activePoseId !== config.id;
+      state.activePoseId = config.id;
+
+      document.getElementById("memeEmoji").textContent = config.emoji;
+      document.getElementById("memeTitle").textContent = config.title;
+      document.getElementById("memeSubtitle").textContent = config.subtitle;
+      document.getElementById("memeCodeTag").textContent = config.id;
+
+      const badge = document.getElementById("matchSourceBadge");
+      const resumeBtn = document.getElementById("resumeAutoBtn");
+      if (isManual) {
+        badge.textContent = "MANUAL PREVIEW";
+        badge.className = "text-xs font-mono font-semibold px-2 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200";
+        resumeBtn.classList.remove("hidden");
+      } else {
+        badge.textContent = "AUTO-MATCH ACTIVE";
+        badge.className = "text-xs font-mono font-semibold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200";
+        resumeBtn.classList.add("hidden");
+      }
+
+      if (config.customDataUrl) {
+        customMemeImg.src = config.customDataUrl;
+        customMemeImg.classList.remove("hidden");
+        memeArtCanvas.classList.add("hidden");
+        if (changed) {
+          customMemeImg.classList.remove("meme-pop");
+          void customMemeImg.offsetWidth;
+          customMemeImg.classList.add("meme-pop");
+        }
+      } else {
+        customMemeImg.classList.add("hidden");
+        memeArtCanvas.classList.remove("hidden");
+        renderBuiltInMeme(config.id);
+        if (changed) {
+          memeArtCanvas.classList.remove("meme-pop");
+          void memeArtCanvas.offsetWidth;
+          memeArtCanvas.classList.add("meme-pop");
+        }
+      }
+
+      // Highlight active button in bottom bar
+      document.querySelectorAll("[data-pose-btn]").forEach((btn) => {
+        const isCurrent = btn.getAttribute("data-pose-btn") === config.id;
+        btn.className = isCurrent
+          ? "flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-slate-900 text-white font-semibold text-xs shadow-sm border border-slate-900 transition cursor-pointer"
+          : "flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 font-medium text-xs border border-slate-200 transition cursor-pointer";
+      });
+    }
+
+    function buildPoseSelectorButtons() {
+      const grid = document.getElementById("poseButtonsGrid");
+      grid.innerHTML = "";
+      MEME_CONFIGS.forEach((m) => {
+        const btn = document.createElement("button");
+        btn.setAttribute("data-pose-btn", m.id);
+        btn.innerHTML = `<span class="text-base">${m.emoji}</span><span>${m.label}</span>`;
+        btn.addEventListener("click", () => {
+          state.manualOverridePoseId = m.id;
+          updateActiveMemeDisplay(m.id, true);
+        });
+        grid.appendChild(btn);
+      });
+    }
+
+    // =========================================================================
+    // 5. CUSTOM MEME UPLOAD DRAWER LOGIC
+    // =========================================================================
+    function renderCustomizeModalList() {
+      const container = document.getElementById("customMemeList");
+      container.innerHTML = "";
+      MEME_CONFIGS.forEach((m) => {
+        const row = document.createElement("div");
+        row.className = "flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 bg-slate-50/70";
+        row.innerHTML = `
+          <div class="flex items-center gap-3">
+            <span class="text-2xl">${m.emoji}</span>
+            <div>
+              <div class="text-xs sm:text-sm font-bold text-slate-900">${m.label} <span class="font-mono text-[11px] text-slate-400">(${m.id})</span></div>
+              <div class="text-[11px] text-slate-500">${m.customDataUrl ? "Custom image active" : "Using built-in meme illustration"}</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <label class="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 text-slate-800 text-xs font-semibold border border-slate-300 cursor-pointer shadow-xs">
+              Upload Image
+              <input type="file" accept="image/*" class="hidden" data-upload-id="${m.id}" />
+            </label>
+            ${
+              m.customDataUrl
+                ? `<button data-clear-id="${m.id}" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-semibold cursor-pointer">Reset</button>`
+                : ""
+            }
+          </div>
+        `;
+        container.appendChild(row);
+      });
+
+      container.querySelectorAll("input[type='file']").forEach((input) => {
+        input.addEventListener("change", (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const poseId = e.target.getAttribute("data-upload-id");
+          const reader = new FileReader();
+          reader.onload = () => {
+            const cfg = MEME_CONFIGS.find((item) => item.id === poseId);
+            if (cfg) {
+              cfg.customDataUrl = reader.result;
+              renderCustomizeModalList();
+              if (state.activePoseId === poseId) {
+                updateActiveMemeDisplay(poseId, Boolean(state.manualOverridePoseId));
+              }
+            }
+          };
+          reader.readAsDataURL(file);
+        });
+      });
+
+      container.querySelectorAll("[data-clear-id]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const poseId = btn.getAttribute("data-clear-id");
+          const cfg = MEME_CONFIGS.find((item) => item.id === poseId);
+          if (cfg) {
+            cfg.customDataUrl = null;
+            renderCustomizeModalList();
+            if (state.activePoseId === poseId) {
+              updateActiveMemeDisplay(poseId, Boolean(state.manualOverridePoseId));
+            }
+          }
+        });
+      });
+    }
+
+    // =========================================================================
+    // 6. MEDIAPIPE FACE & HAND LANDMARKER INITIALIZATION + WEBCAM SETUP
+    // =========================================================================
+    async function initMediaPipeModels() {
+      const statusText = document.getElementById("cvStatusText");
+      const statusDot = document.getElementById("cvStatusDot");
+      try {
+        const vision = await FilesetResolver.forVisionTasks(
+          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+        );
+
+        state.faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+            delegate: "GPU",
+          },
+          outputFaceBlendshapes: true,
+          runningMode: "VIDEO",
+          numFaces: 1,
+        });
+
+        state.handLandmarker = await HandLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+            delegate: "GPU",
+          },
+          runningMode: "VIDEO",
+          numHands: 2,
+        });
+
+        state.modelsReady = true;
+        statusDot.className = "w-2 h-2 rounded-full bg-emerald-400";
+        statusText.textContent = state.cameraActive ? "CV TRACKING LIVE" : "CV READY (SIM MODE)";
+      } catch (err) {
+        console.warn("MediaPipe WASM load fallback:", err);
+        statusDot.className = "w-2 h-2 rounded-full bg-amber-400";
+        statusText.textContent = "SIMULATION MODE";
+      }
+    }
+
+    async function startWebcam() {
+      const fallbackBanner = document.getElementById("cameraFallbackBanner");
+      const retryCamBtn = document.getElementById("retryCamBtn");
+      const statusText = document.getElementById("cvStatusText");
+      const statusDot = document.getElementById("cvStatusDot");
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: "user" },
+          audio: false,
+        });
+        videoEl.srcObject = stream;
+        await videoEl.play();
+        state.cameraActive = true;
+        fallbackBanner.classList.add("hidden");
+        retryCamBtn.classList.add("hidden");
+        if (state.modelsReady) {
+          statusDot.className = "w-2 h-2 rounded-full bg-emerald-400";
+          statusText.textContent = "CV TRACKING LIVE";
+        }
+      } catch (err) {
+        console.warn("Webcam unavailable:", err);
+        state.cameraActive = false;
+        fallbackBanner.classList.remove("hidden");
+        retryCamBtn.classList.remove("hidden");
+        statusText.textContent = "SIMULATION MODE";
+      }
+    }
+
+    // =========================================================================
+    // 7. GESTURE & EXPRESSION CLASSIFIER FROM FACE + HAND LANDMARKS
+    // =========================================================================
+    function classifyPose(faceResult, handResult) {
+      const raw = {
+        peace_sign: 0.02,
+        shocked_face: 0.02,
+        big_smile: 0.02,
+        thinking_chin: 0.02,
+        thumbs_up: 0.02,
+        neutral_stare: 0.45,
+      };
+
+      let faceBox = null;
+
+      // 1) Analyze Face Landmarks & Blendshapes
+      if (faceResult?.faceLandmarks?.length > 0) {
+        const landmarks = faceResult.faceLandmarks[0];
+        let minX = 1, minY = 1, maxX = 0, maxY = 0;
+        for (const pt of landmarks) {
+          if (pt.x < minX) minX = pt.x;
+          if (pt.y < minY) minY = pt.y;
+          if (pt.x > maxX) maxX = pt.x;
+          if (pt.y > maxY) maxY = pt.y;
+        }
+        // Slight padding around face box like the green box in the reference screenshot
+        const padX = (maxX - minX) * 0.08;
+        const padY = (maxY - minY) * 0.10;
+        faceBox = {
+          minX: Math.max(0, minX - padX),
+          minY: Math.max(0, minY - padY),
+          maxX: Math.min(1, maxX + padX),
+          maxY: Math.min(1, maxY + padY),
+          chin: landmarks[152],
+        };
+
+        if (faceResult.faceBlendshapes?.length > 0) {
+          const cats = faceResult.faceBlendshapes[0].categories;
+          const getBlend = (name) => cats.find((c) => c.categoryName === name)?.score || 0;
+
+          const jawOpen = getBlend("jawOpen");
+          const eyeWide = (getBlend("eyeWideLeft") + getBlend("eyeWideRight")) * 0.5;
+          const smile = (getBlend("mouthSmileLeft") + getBlend("mouthSmileRight")) * 0.5;
+
+          raw.shocked_face = Math.min(1, jawOpen * 1.45 + eyeWide * 0.45);
+          raw.big_smile = Math.min(1, smile * 1.35);
+        }
+      }
+
+      // 2) Analyze Hand Landmarks (Peace Sign, Thumbs Up, Hand on Chin)
+      if (handResult?.landmarks?.length > 0) {
+        for (const hand of handResult.landmarks) {
+          // Landmark indices: 4=ThumbTip, 8=IndexTip, 12=MiddleTip, 16=RingTip, 20=PinkyTip
+          // PIP joints: 3=ThumbIP, 6=IndexPIP, 10=MiddlePIP, 14=RingPIP, 18=PinkyPIP
+          const indexExtended = hand[8].y < hand[6].y - 0.02;
+          const middleExtended = hand[12].y < hand[10].y - 0.02;
+          const ringCurled = hand[16].y > hand[14].y - 0.01;
+          const pinkyCurled = hand[20].y > hand[18].y - 0.01;
+
+          // Peace Sign (V-sign): Index & Middle extended, Ring & Pinky curled
+          if (indexExtended && middleExtended && ringCurled && pinkyCurled) {
+            const spread = Math.hypot(hand[8].x - hand[12].x, hand[8].y - hand[12].y);
+            raw.peace_sign = Math.max(raw.peace_sign, Math.min(1.0, 0.85 + spread * 1.5));
+          }
+
+          // Thumbs Up: Thumb tip significantly higher than wrist & curled fingers
+          const thumbUp = hand[4].y < hand[3].y - 0.02 && hand[4].y < hand[5].y - 0.03;
+          const indexCurled = hand[8].y > hand[6].y - 0.01;
+          if (thumbUp && indexCurled && ringCurled && pinkyCurled) {
+            raw.thumbs_up = Math.max(raw.thumbs_up, 0.94);
+          }
+
+          // Thinking Hand on Chin: Index tip or wrist close to lower face / chin
+          if (faceBox && faceBox.chin) {
+            const distToChin = Math.hypot(hand[8].x - faceBox.chin.x, hand[8].y - faceBox.chin.y);
+            if (distToChin < 0.18 && raw.peace_sign < 0.7 && raw.thumbs_up < 0.7) {
+              raw.thinking_chin = Math.max(raw.thinking_chin, Math.min(0.96, 1.1 - distToChin * 2.5));
+            }
+          }
+        }
+      }
+
+      // Exponential moving average smoothing for jitter-free switching
+      const alpha = 0.35;
+      for (const key of Object.keys(state.scores)) {
+        state.scores[key] = state.scores[key] * (1 - alpha) + raw[key] * alpha;
+      }
+
+      // Pick dominant pose above threshold
+      let bestPose = "neutral_stare";
+      let bestScore = 0.48;
+      for (const key of ["peace_sign", "thumbs_up", "thinking_chin", "shocked_face", "big_smile"]) {
+        if (state.scores[key] > bestScore) {
+          bestScore = state.scores[key];
+          bestPose = key;
+        }
+      }
+      if (bestPose === "neutral_stare") {
+        bestScore = Math.max(0.82, 1 - Math.max(state.scores.peace_sign, state.scores.big_smile, state.scores.shocked_face));
+      }
+
+      return { bestPose, bestScore, faceBox };
+    }
+
+    // =========================================================================
+    // 8. REAL-TIME RENDER & DETECTION LOOP
+    // =========================================================================
+    function renderLoop(now) {
+      const dt = now - state.lastFrameTime;
+      state.lastFrameTime = now;
+      if (dt > 0) {
+        state.fps = state.fps * 0.9 + (1000 / dt) * 0.1;
+      }
+
+      const cw = (cvCanvas.width = 640);
+      const ch = (cvCanvas.height = 480);
+      cvCtx.clearRect(0, 0, cw, ch);
+
+      let faceResult = null;
+      let handResult = null;
+
+      if (state.cameraActive && videoEl.readyState >= 2) {
+        // Draw live webcam frame (mirrored if enabled)
+        cvCtx.save();
+        if (state.mirrorVideo) {
+          cvCtx.translate(cw, 0);
+          cvCtx.scale(-1, 1);
+        }
+        cvCtx.drawImage(videoEl, 0, 0, cw, ch);
+        cvCtx.restore();
+
+        // Run MediaPipe inference
+        if (state.modelsReady) {
+          try {
+            faceResult = state.faceLandmarker.detectForVideo(videoEl, now);
+            handResult = state.handLandmarker.detectForVideo(videoEl, now);
+          } catch (e) {
+            // Ignore transient frame timing warning
+          }
+        }
+      } else {
+        // Simulated Camera Studio Feed when webcam is unavailable
+        drawSimulatedCameraFeed(cvCtx, cw, ch, now);
+      }
+
+      const { bestPose, bestScore, faceBox } = state.cameraActive
+        ? classifyPose(faceResult, handResult)
+        : getSimulatedPoseResult();
+
+      // Draw Green Face Bounding Box (signature visual from the reference screenshot!)
+      if (faceBox) {
+        const bx = (state.mirrorVideo && state.cameraActive ? 1 - faceBox.maxX : faceBox.minX) * cw;
+        const by = faceBox.minY * ch;
+        const bw = (faceBox.maxX - faceBox.minX) * cw;
+        const bh = (faceBox.maxY - faceBox.minY) * ch;
+
+        cvCtx.save();
+        cvCtx.strokeStyle = "#22ff44";
+        cvCtx.lineWidth = 3.5;
+        cvCtx.shadowColor = "rgba(34, 255, 68, 0.55)";
+        cvCtx.shadowBlur = 8;
+        cvCtx.strokeRect(bx, by, bw, bh);
+        cvCtx.restore();
+
+        document.getElementById("hudFaceBox").textContent = `bbox: [${Math.round(bx)}, ${Math.round(by)}, ${Math.round(bw)}, ${Math.round(bh)}]`;
+      } else {
+        document.getElementById("hudFaceBox").textContent = "bbox: [searching...]";
+      }
+
+      // Optional Landmark Skeleton Overlay
+      if (state.showSkeleton && state.cameraActive) {
+        drawLandmarksOverlay(cvCtx, cw, ch, faceResult, handResult);
+      }
+
+      // Update Neon Green HUD Telemetry
+      const displayPose = state.manualOverridePoseId || bestPose;
+      const displayConf = state.manualOverridePoseId ? 1.0 : bestScore;
+
+      document.getElementById("hudPoseLabel").textContent = displayPose;
+      document.getElementById("hudConfidence").textContent = `conf: ${displayConf.toFixed(2)}`;
+      document.getElementById("hudFps").textContent = `fps: ${state.fps.toFixed(1)} | lat: ${Math.max(4, Math.round(dt))}ms`;
+      document.getElementById("hudScorePeace").textContent = `peace_sign: ${state.scores.peace_sign.toFixed(2)}`;
+      document.getElementById("hudScoreShock").textContent = `shocked_face: ${state.scores.shocked_face.toFixed(2)}`;
+      document.getElementById("hudScoreSmile").textContent = `big_smile: ${state.scores.big_smile.toFixed(2)}`;
+      document.getElementById("hudScoreThink").textContent = `thinking_chin: ${state.scores.thinking_chin.toFixed(2)}`;
+      document.getElementById("hudScoreThumb").textContent = `thumbs_up: ${state.scores.thumbs_up.toFixed(2)}`;
+
+      // Sync right-side meme display if auto-matching
+      if (!state.manualOverridePoseId && bestPose !== state.activePoseId) {
+        updateActiveMemeDisplay(bestPose, false);
+      }
+
+      requestAnimationFrame(renderLoop);
+    }
+
+    function drawLandmarksOverlay(ctx, cw, ch, faceResult, handResult) {
+      ctx.save();
+      ctx.fillStyle = "#22ff44";
+      if (faceResult?.faceLandmarks?.[0]) {
+        for (let i = 0; i < faceResult.faceLandmarks[0].length; i += 4) {
+          const pt = faceResult.faceLandmarks[0][i];
+          const x = (state.mirrorVideo ? 1 - pt.x : pt.x) * cw;
+          const y = pt.y * ch;
+          ctx.fillRect(x - 1.5, y - 1.5, 3, 3);
+        }
+      }
+      if (handResult?.landmarks) {
+        ctx.fillStyle = "#38bdf8";
+        for (const hand of handResult.landmarks) {
+          for (const pt of hand) {
+            const x = (state.mirrorVideo ? 1 - pt.x : pt.x) * cw;
+            const y = pt.y * ch;
+            ctx.beginPath();
+            ctx.arc(x, y, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawSimulatedCameraFeed(ctx, cw, ch, now) {
+      const grad = ctx.createLinearGradient(0, 0, cw, ch);
+      grad.addColorStop(0, "#1e293b");
+      grad.addColorStop(1, "#0f172a");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, cw, ch);
+
+      // Subtle grid lines
+      ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
+      ctx.lineWidth = 1;
+      for (let x = 0; x < cw; x += 40) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, ch);
+        ctx.stroke();
+      }
+      for (let y = 0; y < ch; y += 40) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(cw, y);
+        ctx.stroke();
+      }
+
+      // Stylized Avatar Silhouette in center
+      const bob = Math.sin(now / 500) * 4;
+      ctx.fillStyle = "#334155";
+      ctx.beginPath();
+      ctx.arc(cw / 2, ch / 2 - 20 + bob, 68, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(cw / 2, ch / 2 + 125 + bob, 115, 85, 0, Math.PI, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function getSimulatedPoseResult() {
+      const active = state.manualOverridePoseId || state.activePoseId;
+      for (const k of Object.keys(state.scores)) {
+        state.scores[k] = k === active ? 0.99 : 0.01;
+      }
+      return {
+        bestPose: active,
+        bestScore: 0.99,
+        faceBox: { minX: 0.37, minY: 0.25, maxX: 0.63, maxY: 0.62 },
+      };
+    }
+
+    // =========================================================================
+    // 9. EVENT LISTENERS & BOOTSTRAP
+    // =========================================================================
+    document.getElementById("mirrorBtn").addEventListener("click", (e) => {
+      state.mirrorVideo = !state.mirrorVideo;
+      e.target.textContent = `Mirror: ${state.mirrorVideo ? "ON" : "OFF"}`;
+    });
+
+    document.getElementById("toggleLandmarksBtn").addEventListener("click", () => {
+      state.showSkeleton = !state.showSkeleton;
+      document.getElementById("skeletonStateLabel").textContent = state.showSkeleton ? "ON" : "OFF";
+    });
+
+    document.getElementById("resumeAutoBtn").addEventListener("click", () => {
+      state.manualOverridePoseId = null;
+      updateActiveMemeDisplay(state.activePoseId, false);
+    });
+
+    document.getElementById("retryCamBtn").addEventListener("click", startWebcam);
+    document.getElementById("bannerCamRetryBtn").addEventListener("click", startWebcam);
+
+    const customizeModal = document.getElementById("customizeModal");
+    document.getElementById("openCustomizeBtn").addEventListener("click", () => {
+      renderCustomizeModalList();
+      customizeModal.classList.remove("hidden");
+    });
+    document.getElementById("closeCustomizeBtn").addEventListener("click", () => customizeModal.classList.add("hidden"));
+    document.getElementById("doneCustomizeBtn").addEventListener("click", () => customizeModal.classList.add("hidden"));
+    document.getElementById("resetAllMemesBtn").addEventListener("click", () => {
+      MEME_CONFIGS.forEach((m) => (m.customDataUrl = null));
+      renderCustomizeModalList();
+      updateActiveMemeDisplay(state.activePoseId, Boolean(state.manualOverridePoseId));
+    });
+
+    // Boot sequence
+    window.addEventListener("load", async () => {
+      buildPoseSelectorButtons();
+      updateActiveMemeDisplay("peace_sign", false);
+      requestAnimationFrame(renderLoop);
+      await Promise.all([startWebcam(), initMediaPipeModels()]);
+    });
+  </script>
 </body>
 </html>
