@@ -4,9 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>meme-reaction-cam — Real-Time CV Meme Matcher</title>
-  <!-- Tailwind CSS for responsive layout and UI styling -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Google Fonts: Inter & JetBrains Mono for authentic CV telemetry HUD -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
@@ -25,7 +23,6 @@
   </script>
 
   <style>
-    /* Custom scrollbar and subtle transitions */
     body {
       background: radial-gradient(circle at 20% 20%, #f1f5f9 0%, #e2e8f0 100%);
     }
@@ -40,17 +37,24 @@
       0% { transform: scale(0.95); opacity: 0.75; }
       100% { transform: scale(1); opacity: 1; }
     }
+    .cam-blur {
+      filter: blur(12px);
+      transform: scale(1.06);
+      transition: filter 0.2s ease, transform 0.2s ease;
+    }
+    .bw-mode {
+      filter: grayscale(100%);
+    }
   </style>
 </head>
 <body class="min-h-screen flex flex-col items-center justify-center p-2 sm:p-4 md:p-6 text-slate-800 select-none">
 
-  <!-- Main Desktop CV Window Frame (inspired by the laptop screen window in the reference) -->
-  <div class="w-full max-w-6xl bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden flex flex-col">
+  <!-- Main Desktop CV Window Frame -->
+  <div id="mainWindowFrame" class="w-full max-w-6xl bg-white rounded-2xl shadow-2xl border border-slate-200/90 overflow-hidden flex flex-col transition-[filter] duration-200">
 
     <!-- Top Window Titlebar -->
     <div class="bg-slate-900 text-slate-200 px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-800">
       <div class="flex items-center gap-3">
-        <!-- Traffic light dots -->
         <div class="flex items-center gap-1.5">
           <span class="w-3 h-3 rounded-full bg-rose-500 inline-block"></span>
           <span class="w-3 h-3 rounded-full bg-amber-400 inline-block"></span>
@@ -64,7 +68,7 @@
       </div>
 
       <!-- Status Pill & Action Controls -->
-      <div class="flex items-center gap-2 sm:gap-3">
+      <div class="flex flex-wrap items-center gap-2 sm:gap-2.5">
         <div id="cvStatusBadge" class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-[11px] font-mono">
           <span id="cvStatusDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
           <span id="cvStatusText" class="text-slate-300">INITIALIZING CV...</span>
@@ -72,6 +76,14 @@
 
         <button id="toggleLandmarksBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition border border-slate-700 cursor-pointer" title="Toggle Mesh & Hand Skeleton Points">
           Skeleton: <span id="skeletonStateLabel" class="text-emerald-400 font-semibold">OFF</span>
+        </button>
+
+        <button id="toggleBlurBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition border border-slate-700 cursor-pointer" title="Toggle Webcam Blur Effect">
+          Blur: <span id="blurStateLabel" class="text-emerald-400 font-semibold">OFF</span>
+        </button>
+
+        <button id="toggleBwBtn" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium transition border border-slate-700 cursor-pointer" title="Toggle Black and White Mode">
+          B&amp;W: <span id="bwStateLabel" class="text-emerald-400 font-semibold">OFF</span>
         </button>
 
         <button id="openCustomizeBtn" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition shadow-sm cursor-pointer flex items-center gap-1.5">
@@ -83,7 +95,7 @@
       </div>
     </div>
 
-    <!-- Split-Screen Main Viewport (Left: Webcam + CV Overlay | Right: Matched Meme Display) -->
+    <!-- Split-Screen Main Viewport -->
     <div class="grid grid-cols-1 lg:grid-cols-2 bg-white p-3 sm:p-5 gap-3 sm:gap-5">
 
       <!-- LEFT PANE: Live Webcam Feed + Real-Time Green CV Overlay -->
@@ -99,15 +111,11 @@
           </div>
         </div>
 
-        <!-- 4:3 Aspect Webcam Container -->
         <div id="cameraViewport" class="relative w-full aspect-[4/3] bg-slate-950 rounded-xl overflow-hidden border-2 border-slate-200 shadow-inner">
-          <!-- Hidden raw video element -->
           <video id="webcamVideo" autoplay playsinline muted class="w-full h-full object-cover hidden"></video>
-
-          <!-- Output Canvas (draws mirrored video + green face bounding box + optional landmarks) -->
           <canvas id="cvCanvas" class="w-full h-full object-cover block"></canvas>
 
-          <!-- Top-Left Neon Green CV Telemetry Debug Overlay (matching the green terminal readout in the photo) -->
+          <!-- Top-Left Neon Green CV Telemetry Debug Overlay -->
           <div class="absolute top-2.5 left-3 pointer-events-none font-mono text-[11px] sm:text-xs leading-tight sm:leading-snug cv-hud-text font-bold tracking-tight">
             <div id="hudPoseLabel" class="text-sm sm:text-base font-extrabold">neutral_stare</div>
             <div id="hudConfidence">conf: 0.98</div>
@@ -122,7 +130,7 @@
             </div>
           </div>
 
-          <!-- Camera Fallback Banner (shown if camera is blocked or unavailable) -->
+          <!-- Camera Fallback Banner -->
           <div id="cameraFallbackBanner" class="hidden absolute bottom-3 left-3 right-3 bg-slate-900/90 backdrop-blur-md text-white p-3 rounded-xl border border-slate-700 flex items-center justify-between gap-2 text-xs">
             <div>
               <p class="font-semibold text-amber-300">Camera access unavailable or denied</p>
@@ -146,13 +154,10 @@
           </span>
         </div>
 
-        <!-- 4:3 Meme Display Frame matching left camera dimensions -->
         <div id="memeDisplayCard" class="relative w-full aspect-[4/3] bg-slate-50 rounded-xl overflow-hidden border-2 border-slate-200 shadow-inner flex items-center justify-center">
-          <!-- High-detail Canvas / Uploaded Image Display -->
           <img id="customMemeImg" alt="Matched Meme" class="hidden w-full h-full object-contain bg-black meme-pop" />
           <canvas id="memeArtCanvas" class="w-full h-full object-contain block meme-pop"></canvas>
 
-          <!-- Bottom Floating Caption Pill -->
           <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between bg-white/95 backdrop-blur-sm px-3.5 py-2 rounded-xl shadow-md border border-slate-200/80">
             <div class="flex items-center gap-2.5 min-w-0">
               <span id="memeEmoji" class="text-2xl shrink-0">😐</span>
@@ -180,9 +185,7 @@
         </button>
       </div>
 
-      <div id="poseButtonsGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
-        <!-- Populated dynamically by JS -->
-      </div>
+      <div id="poseButtonsGrid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2"></div>
     </div>
   </div>
 
@@ -201,9 +204,7 @@
         </button>
       </div>
 
-      <div id="customMemeList" class="p-5 overflow-y-auto space-y-3">
-        <!-- Upload rows injected by JS -->
-      </div>
+      <div id="customMemeList" class="p-5 overflow-y-auto space-y-3"></div>
 
       <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-between">
         <button id="resetAllMemesBtn" class="text-xs font-semibold text-rose-600 hover:text-rose-700 cursor-pointer">
@@ -216,7 +217,6 @@
     </div>
   </div>
 
-  <!-- Application Logic + MediaPipe Tasks Vision -->
   <script type="module">
     import {
       FaceLandmarker,
@@ -224,9 +224,6 @@
       FilesetResolver
     } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 
-    // =========================================================================
-    // 1. MEME & GESTURE DEFINITIONS (Including Peace Sign Hamster from Ref)
-    // =========================================================================
     const MEME_CONFIGS = [
       {
         id: "peace_sign",
@@ -278,12 +275,10 @@
       },
     ];
 
-    // =========================================================================
-    // 2. DOM REFERENCES & APPLICATION STATE
-    // =========================================================================
     const videoEl = document.getElementById("webcamVideo");
     const cvCanvas = document.getElementById("cvCanvas");
     const cvCtx = cvCanvas.getContext("2d");
+    const mainWindowFrame = document.getElementById("mainWindowFrame");
 
     const memeArtCanvas = document.getElementById("memeArtCanvas");
     const memeArtCtx = memeArtCanvas.getContext("2d");
@@ -296,9 +291,10 @@
       cameraActive: false,
       mirrorVideo: true,
       showSkeleton: false,
+      blurCamera: false,
+      bwMode: false,
       activePoseId: "neutral_stare",
       manualOverridePoseId: null,
-      // Smoothed confidence scores for stable real-time switching
       scores: {
         peace_sign: 0.0,
         shocked_face: 0.0,
@@ -309,12 +305,8 @@
       },
       lastFrameTime: performance.now(),
       fps: 30.0,
-      simTick: 0,
     };
 
-    // =========================================================================
-    // 3. BUILT-IN HIGH-DETAIL ILLUSTRATED MEME RENDERER (HTML5 CANVAS)
-    // =========================================================================
     function renderBuiltInMeme(poseId) {
       const w = (memeArtCanvas.width = 800);
       const h = (memeArtCanvas.height = 600);
@@ -322,53 +314,45 @@
       ctx.clearRect(0, 0, w, h);
 
       if (poseId === "peace_sign") {
-        // Inspired directly by the cute orange hamster doing a peace sign in the reference image!
         const grad = ctx.createLinearGradient(0, 0, w, h);
         grad.addColorStop(0, "#1c1917");
         grad.addColorStop(1, "#292524");
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, w, h);
 
-        // Soft studio glow behind hamster
         const glow = ctx.createRadialGradient(420, 310, 40, 420, 310, 310);
         glow.addColorStop(0, "rgba(251, 191, 36, 0.28)");
         glow.addColorStop(1, "rgba(251, 191, 36, 0)");
         ctx.fillStyle = glow;
         ctx.fillRect(0, 0, w, h);
 
-        // Chubby Hamster Body
         ctx.fillStyle = "#d97706";
         ctx.beginPath();
         ctx.ellipse(430, 360, 155, 195, -0.08, 0, Math.PI * 2);
         ctx.fill();
 
-        // Creamy white belly & chest fluff
         ctx.fillStyle = "#fef3c7";
         ctx.beginPath();
         ctx.ellipse(395, 390, 105, 145, -0.05, 0, Math.PI * 2);
         ctx.fill();
 
-        // Hamster Head
         ctx.fillStyle = "#e08215";
         ctx.beginPath();
         ctx.ellipse(415, 210, 130, 112, -0.05, 0, Math.PI * 2);
         ctx.fill();
 
-        // Chubby Cheeks
         ctx.fillStyle = "#fde68a";
         ctx.beginPath();
         ctx.ellipse(345, 242, 52, 42, 0.1, 0, Math.PI * 2);
         ctx.ellipse(475, 245, 55, 44, -0.1, 0, Math.PI * 2);
         ctx.fill();
 
-        // Rosy blush
         ctx.fillStyle = "rgba(244, 63, 94, 0.35)";
         ctx.beginPath();
         ctx.ellipse(332, 248, 22, 13, 0, 0, Math.PI * 2);
         ctx.ellipse(485, 250, 22, 13, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Cute Rounded Ears
         ctx.fillStyle = "#b45309";
         ctx.beginPath();
         ctx.arc(325, 118, 34, 0, Math.PI * 2);
@@ -380,14 +364,12 @@
         ctx.arc(503, 125, 20, 0, Math.PI * 2);
         ctx.fill();
 
-        // Big shiny boba eyes
         ctx.fillStyle = "#0f172a";
         ctx.beginPath();
         ctx.arc(365, 198, 21, 0, Math.PI * 2);
         ctx.arc(458, 200, 21, 0, Math.PI * 2);
         ctx.fill();
 
-        // Eye catchlights
         ctx.fillStyle = "#ffffff";
         ctx.beginPath();
         ctx.arc(358, 190, 7, 0, Math.PI * 2);
@@ -396,7 +378,6 @@
         ctx.arc(464, 206, 3, 0, Math.PI * 2);
         ctx.fill();
 
-        // Tiny pink nose & cute 'w' mouth
         ctx.fillStyle = "#fb7185";
         ctx.beginPath();
         ctx.ellipse(410, 226, 11, 7, 0, 0, Math.PI * 2);
@@ -412,25 +393,20 @@
         ctx.arc(421, 236, 11, 0.1 * Math.PI, 0.9 * Math.PI);
         ctx.stroke();
 
-        // Hamster's Tiny Pink Paw Making a PEACE SIGN (✌️)!
         ctx.save();
         ctx.translate(295, 315);
         ctx.rotate(-0.18);
-        // V-sign fingers
         ctx.fillStyle = "#fecdd3";
         ctx.strokeStyle = "#fda4af";
         ctx.lineWidth = 3;
-        // Index finger
         ctx.beginPath();
         ctx.roundRect(-24, -68, 18, 56, 9);
         ctx.fill();
         ctx.stroke();
-        // Middle finger
         ctx.beginPath();
         ctx.roundRect(6, -68, 18, 56, 9);
         ctx.fill();
         ctx.stroke();
-        // Paw palm
         ctx.beginPath();
         ctx.ellipse(0, 0, 30, 25, 0, 0, Math.PI * 2);
         ctx.fill();
@@ -440,11 +416,9 @@
         drawTopBottomMemeText(ctx, w, h, "WHEN THE CODE RUNS", "PEACE OUT ✌️");
 
       } else if (poseId === "shocked_face") {
-        // Surprised Yellow Electric Mouse Reaction
         ctx.fillStyle = "#fef08a";
         ctx.fillRect(0, 0, w, h);
 
-        // Dramatic zoom lines
         ctx.strokeStyle = "rgba(234, 179, 8, 0.35)";
         ctx.lineWidth = 6;
         for (let i = 0; i < 24; i++) {
@@ -455,7 +429,6 @@
           ctx.stroke();
         }
 
-        // Pointed Ears with black tips
         ctx.fillStyle = "#facc15";
         ctx.beginPath();
         ctx.moveTo(270, 220);
@@ -471,7 +444,6 @@
         ctx.closePath();
         ctx.fill();
 
-        // Black ear tips
         ctx.fillStyle = "#1e293b";
         ctx.beginPath();
         ctx.moveTo(222, 136);
@@ -487,20 +459,17 @@
         ctx.closePath();
         ctx.fill();
 
-        // Face circle
         ctx.fillStyle = "#facc15";
         ctx.beginPath();
         ctx.arc(400, 315, 175, 0, Math.PI * 2);
         ctx.fill();
 
-        // Red electric cheeks
         ctx.fillStyle = "#ef4444";
         ctx.beginPath();
         ctx.arc(275, 345, 34, 0, Math.PI * 2);
         ctx.arc(525, 345, 34, 0, Math.PI * 2);
         ctx.fill();
 
-        // Wide shocked eyes
         ctx.fillStyle = "#0f172a";
         ctx.beginPath();
         ctx.arc(335, 275, 26, 0, Math.PI * 2);
@@ -513,7 +482,6 @@
         ctx.arc(458, 267, 9, 0, Math.PI * 2);
         ctx.fill();
 
-        // Classic :O open mouth
         ctx.fillStyle = "#991b1b";
         ctx.beginPath();
         ctx.ellipse(400, 375, 38, 48, 0, 0, Math.PI * 2);
@@ -526,14 +494,12 @@
         drawTopBottomMemeText(ctx, w, h, "PRODUCTION SERVER:", "WAIT WHAT?!");
 
       } else if (poseId === "big_smile") {
-        // Wholesome Happy Doge / Shiba Smile
         const bg = ctx.createLinearGradient(0, 0, 0, h);
         bg.addColorStop(0, "#bae6fd");
         bg.addColorStop(1, "#e0f2fe");
         ctx.fillStyle = bg;
         ctx.fillRect(0, 0, w, h);
 
-        // Shiba Ears
         ctx.fillStyle = "#d97706";
         ctx.beginPath();
         ctx.moveTo(255, 230);
@@ -549,19 +515,16 @@
         ctx.closePath();
         ctx.fill();
 
-        // Shiba Head
         ctx.fillStyle = "#f59e0b";
         ctx.beginPath();
         ctx.ellipse(400, 320, 175, 165, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // White Shiba muzzle & cheeks
         ctx.fillStyle = "#fffbeb";
         ctx.beginPath();
         ctx.ellipse(400, 365, 138, 105, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Happy curved ^_^ eyes
         ctx.strokeStyle = "#1e293b";
         ctx.lineWidth = 10;
         ctx.lineCap = "round";
@@ -572,14 +535,12 @@
         ctx.arc(465, 285, 26, Math.PI * 1.15, Math.PI * 1.85);
         ctx.stroke();
 
-        // Eyebrow dots
         ctx.fillStyle = "#fef3c7";
         ctx.beginPath();
         ctx.arc(340, 242, 12, 0, Math.PI * 2);
         ctx.arc(460, 242, 12, 0, Math.PI * 2);
         ctx.fill();
 
-        // Big Happy Smile + Pink Tongue
         ctx.fillStyle = "#1e293b";
         ctx.beginPath();
         ctx.ellipse(400, 330, 22, 15, 0, 0, Math.PI * 2);
@@ -593,11 +554,9 @@
         drawTopBottomMemeText(ctx, w, h, "ALL TEST CASES PASSED", "SUCH WOW, VERY HAPPY");
 
       } else if (poseId === "thinking_chin") {
-        // Galaxy Brain / Confused Math Equations Meme
         ctx.fillStyle = "#0f172a";
         ctx.fillRect(0, 0, w, h);
 
-        // Floating Neon Math & Big-O Equations
         ctx.fillStyle = "rgba(56, 189, 248, 0.45)";
         ctx.font = "bold 24px 'JetBrains Mono', monospace";
         ctx.fillText("∫ e^(iπ) + 1 = 0", 55, 130);
@@ -606,13 +565,11 @@
         ctx.fillText("∑ (x_i - μ)² / N", 510, 450);
         ctx.fillText("segfault (core dumped)", 485, 270);
 
-        // Thinking Emoji / Character Silhouette
         ctx.fillStyle = "#fbbf24";
         ctx.beginPath();
         ctx.arc(385, 305, 145, 0, Math.PI * 2);
         ctx.fill();
 
-        // Skeptical Raised Eyebrow + Side-eye
         ctx.strokeStyle = "#1e293b";
         ctx.lineWidth = 9;
         ctx.lineCap = "round";
@@ -626,7 +583,6 @@
         ctx.lineTo(465, 250);
         ctx.stroke();
 
-        // Eyes looking up-right at formulas
         ctx.fillStyle = "#ffffff";
         ctx.beginPath();
         ctx.arc(338, 275, 22, 0, Math.PI * 2);
@@ -639,13 +595,11 @@
         ctx.arc(448, 268, 11, 0, Math.PI * 2);
         ctx.fill();
 
-        // Thinking smirk
         ctx.beginPath();
         ctx.moveTo(355, 355);
         ctx.quadraticCurveTo(395, 365, 430, 342);
         ctx.stroke();
 
-        // Thinking Hand on Chin
         ctx.fillStyle = "#f59e0b";
         ctx.strokeStyle = "#b45309";
         ctx.lineWidth = 4;
@@ -653,7 +607,6 @@
         ctx.roundRect(305, 385, 95, 42, 20);
         ctx.fill();
         ctx.stroke();
-        // Index finger pointing up along cheek
         ctx.beginPath();
         ctx.roundRect(295, 315, 24, 92, 12);
         ctx.fill();
@@ -662,11 +615,9 @@
         drawTopBottomMemeText(ctx, w, h, "CALCULATING WHY IT WORKS", "DON'T TOUCH IT");
 
       } else if (poseId === "thumbs_up") {
-        // Crying Cat Thumbs Up Meme
         ctx.fillStyle = "#e2e8f0";
         ctx.fillRect(0, 0, w, h);
 
-        // Cat Ears
         ctx.fillStyle = "#64748b";
         ctx.beginPath();
         ctx.moveTo(260, 230);
@@ -682,20 +633,17 @@
         ctx.closePath();
         ctx.fill();
 
-        // Cat Head
         ctx.fillStyle = "#94a3b8";
         ctx.beginPath();
         ctx.ellipse(400, 305, 165, 150, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Sad watery pleading cat eyes
         ctx.fillStyle = "#0f172a";
         ctx.beginPath();
         ctx.arc(335, 285, 34, 0, Math.PI * 2);
         ctx.arc(465, 285, 34, 0, Math.PI * 2);
         ctx.fill();
 
-        // Big teary shine
         ctx.fillStyle = "#ffffff";
         ctx.beginPath();
         ctx.arc(325, 274, 13, 0, Math.PI * 2);
@@ -704,14 +652,12 @@
         ctx.arc(476, 297, 6, 0, Math.PI * 2);
         ctx.fill();
 
-        // Teardrops
         ctx.fillStyle = "#38bdf8";
         ctx.beginPath();
         ctx.ellipse(305, 330, 8, 18, 0.2, 0, Math.PI * 2);
         ctx.ellipse(495, 330, 8, 18, -0.2, 0, Math.PI * 2);
         ctx.fill();
 
-        // Wobbly sad mouth
         ctx.strokeStyle = "#334155";
         ctx.lineWidth = 6;
         ctx.beginPath();
@@ -719,18 +665,15 @@
         ctx.quadraticCurveTo(400, 352, 435, 372);
         ctx.stroke();
 
-        // Giant Human-Style Thumbs Up in Foreground!
         ctx.save();
         ctx.translate(555, 415);
         ctx.fillStyle = "#fde047";
         ctx.strokeStyle = "#ca8a04";
         ctx.lineWidth = 5;
-        // Thumb
         ctx.beginPath();
         ctx.roundRect(-22, -95, 34, 75, 16);
         ctx.fill();
         ctx.stroke();
-        // Fist
         ctx.beginPath();
         ctx.roundRect(-38, -32, 84, 82, 22);
         ctx.fill();
@@ -740,11 +683,9 @@
         drawTopBottomMemeText(ctx, w, h, "DEADLINE IN 5 MINUTES", "IT'S FINE 👍");
 
       } else {
-        // Neutral / Blank Stare ("Bruh")
         ctx.fillStyle = "#cbd5e1";
         ctx.fillRect(0, 0, w, h);
 
-        // Blank Deadpan Face
         ctx.fillStyle = "#fef9c3";
         ctx.strokeStyle = "#475569";
         ctx.lineWidth = 6;
@@ -753,7 +694,6 @@
         ctx.fill();
         ctx.stroke();
 
-        // Half-lidded deadpan eyes
         ctx.fillStyle = "#ffffff";
         ctx.beginPath();
         ctx.arc(340, 285, 26, 0, Math.PI * 2);
@@ -766,7 +706,6 @@
         ctx.arc(460, 289, 10, 0, Math.PI * 2);
         ctx.fill();
 
-        // Flat upper eyelids
         ctx.fillStyle = "#fef08a";
         ctx.fillRect(310, 255, 60, 26);
         ctx.fillRect(430, 255, 60, 26);
@@ -779,7 +718,6 @@
         ctx.lineTo(488, 281);
         ctx.stroke();
 
-        // Flat horizontal mouth
         ctx.beginPath();
         ctx.moveTo(355, 372);
         ctx.lineTo(445, 372);
@@ -806,9 +744,6 @@
       ctx.restore();
     }
 
-    // =========================================================================
-    // 4. UPDATE DISPLAYED MEME CARD & BOTTOM SELECTOR UI
-    // =========================================================================
     function updateActiveMemeDisplay(poseId, isManual = false) {
       const config = MEME_CONFIGS.find((m) => m.id === poseId) || MEME_CONFIGS[5];
       const changed = state.activePoseId !== config.id;
@@ -851,7 +786,6 @@
         }
       }
 
-      // Highlight active button in bottom bar
       document.querySelectorAll("[data-pose-btn]").forEach((btn) => {
         const isCurrent = btn.getAttribute("data-pose-btn") === config.id;
         btn.className = isCurrent
@@ -875,9 +809,6 @@
       });
     }
 
-    // =========================================================================
-    // 5. CUSTOM MEME UPLOAD DRAWER LOGIC
-    // =========================================================================
     function renderCustomizeModalList() {
       const container = document.getElementById("customMemeList");
       container.innerHTML = "";
@@ -942,9 +873,6 @@
       });
     }
 
-    // =========================================================================
-    // 6. MEDIAPIPE FACE & HAND LANDMARKER INITIALIZATION + WEBCAM SETUP
-    // =========================================================================
     async function initMediaPipeModels() {
       const statusText = document.getElementById("cvStatusText");
       const statusDot = document.getElementById("cvStatusDot");
@@ -1013,9 +941,6 @@
       }
     }
 
-    // =========================================================================
-    // 7. GESTURE & EXPRESSION CLASSIFIER FROM FACE + HAND LANDMARKS
-    // =========================================================================
     function classifyPose(faceResult, handResult) {
       const raw = {
         peace_sign: 0.02,
@@ -1028,7 +953,6 @@
 
       let faceBox = null;
 
-      // 1) Analyze Face Landmarks & Blendshapes
       if (faceResult?.faceLandmarks?.length > 0) {
         const landmarks = faceResult.faceLandmarks[0];
         let minX = 1, minY = 1, maxX = 0, maxY = 0;
@@ -1038,7 +962,6 @@
           if (pt.x > maxX) maxX = pt.x;
           if (pt.y > maxY) maxY = pt.y;
         }
-        // Slight padding around face box like the green box in the reference screenshot
         const padX = (maxX - minX) * 0.08;
         const padY = (maxY - minY) * 0.10;
         faceBox = {
@@ -1062,30 +985,24 @@
         }
       }
 
-      // 2) Analyze Hand Landmarks (Peace Sign, Thumbs Up, Hand on Chin)
       if (handResult?.landmarks?.length > 0) {
         for (const hand of handResult.landmarks) {
-          // Landmark indices: 4=ThumbTip, 8=IndexTip, 12=MiddleTip, 16=RingTip, 20=PinkyTip
-          // PIP joints: 3=ThumbIP, 6=IndexPIP, 10=MiddlePIP, 14=RingPIP, 18=PinkyPIP
           const indexExtended = hand[8].y < hand[6].y - 0.02;
           const middleExtended = hand[12].y < hand[10].y - 0.02;
           const ringCurled = hand[16].y > hand[14].y - 0.01;
           const pinkyCurled = hand[20].y > hand[18].y - 0.01;
 
-          // Peace Sign (V-sign): Index & Middle extended, Ring & Pinky curled
           if (indexExtended && middleExtended && ringCurled && pinkyCurled) {
             const spread = Math.hypot(hand[8].x - hand[12].x, hand[8].y - hand[12].y);
             raw.peace_sign = Math.max(raw.peace_sign, Math.min(1.0, 0.85 + spread * 1.5));
           }
 
-          // Thumbs Up: Thumb tip significantly higher than wrist & curled fingers
           const thumbUp = hand[4].y < hand[3].y - 0.02 && hand[4].y < hand[5].y - 0.03;
           const indexCurled = hand[8].y > hand[6].y - 0.01;
           if (thumbUp && indexCurled && ringCurled && pinkyCurled) {
             raw.thumbs_up = Math.max(raw.thumbs_up, 0.94);
           }
 
-          // Thinking Hand on Chin: Index tip or wrist close to lower face / chin
           if (faceBox && faceBox.chin) {
             const distToChin = Math.hypot(hand[8].x - faceBox.chin.x, hand[8].y - faceBox.chin.y);
             if (distToChin < 0.18 && raw.peace_sign < 0.7 && raw.thumbs_up < 0.7) {
@@ -1095,13 +1012,11 @@
         }
       }
 
-      // Exponential moving average smoothing for jitter-free switching
       const alpha = 0.35;
       for (const key of Object.keys(state.scores)) {
         state.scores[key] = state.scores[key] * (1 - alpha) + raw[key] * alpha;
       }
 
-      // Pick dominant pose above threshold
       let bestPose = "neutral_stare";
       let bestScore = 0.48;
       for (const key of ["peace_sign", "thumbs_up", "thinking_chin", "shocked_face", "big_smile"]) {
@@ -1117,9 +1032,6 @@
       return { bestPose, bestScore, faceBox };
     }
 
-    // =========================================================================
-    // 8. REAL-TIME RENDER & DETECTION LOOP
-    // =========================================================================
     function renderLoop(now) {
       const dt = now - state.lastFrameTime;
       state.lastFrameTime = now;
@@ -1135,7 +1047,6 @@
       let handResult = null;
 
       if (state.cameraActive && videoEl.readyState >= 2) {
-        // Draw live webcam frame (mirrored if enabled)
         cvCtx.save();
         if (state.mirrorVideo) {
           cvCtx.translate(cw, 0);
@@ -1144,7 +1055,6 @@
         cvCtx.drawImage(videoEl, 0, 0, cw, ch);
         cvCtx.restore();
 
-        // Run MediaPipe inference
         if (state.modelsReady) {
           try {
             faceResult = state.faceLandmarker.detectForVideo(videoEl, now);
@@ -1154,7 +1064,6 @@
           }
         }
       } else {
-        // Simulated Camera Studio Feed when webcam is unavailable
         drawSimulatedCameraFeed(cvCtx, cw, ch, now);
       }
 
@@ -1162,7 +1071,6 @@
         ? classifyPose(faceResult, handResult)
         : getSimulatedPoseResult();
 
-      // Draw Green Face Bounding Box (signature visual from the reference screenshot!)
       if (faceBox) {
         const bx = (state.mirrorVideo && state.cameraActive ? 1 - faceBox.maxX : faceBox.minX) * cw;
         const by = faceBox.minY * ch;
@@ -1182,12 +1090,10 @@
         document.getElementById("hudFaceBox").textContent = "bbox: [searching...]";
       }
 
-      // Optional Landmark Skeleton Overlay
       if (state.showSkeleton && state.cameraActive) {
         drawLandmarksOverlay(cvCtx, cw, ch, faceResult, handResult);
       }
 
-      // Update Neon Green HUD Telemetry
       const displayPose = state.manualOverridePoseId || bestPose;
       const displayConf = state.manualOverridePoseId ? 1.0 : bestScore;
 
@@ -1200,7 +1106,6 @@
       document.getElementById("hudScoreThink").textContent = `thinking_chin: ${state.scores.thinking_chin.toFixed(2)}`;
       document.getElementById("hudScoreThumb").textContent = `thumbs_up: ${state.scores.thumbs_up.toFixed(2)}`;
 
-      // Sync right-side meme display if auto-matching
       if (!state.manualOverridePoseId && bestPose !== state.activePoseId) {
         updateActiveMemeDisplay(bestPose, false);
       }
@@ -1241,7 +1146,6 @@
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, cw, ch);
 
-      // Subtle grid lines
       ctx.strokeStyle = "rgba(148, 163, 184, 0.08)";
       ctx.lineWidth = 1;
       for (let x = 0; x < cw; x += 40) {
@@ -1257,7 +1161,6 @@
         ctx.stroke();
       }
 
-      // Stylized Avatar Silhouette in center
       const bob = Math.sin(now / 500) * 4;
       ctx.fillStyle = "#334155";
       ctx.beginPath();
@@ -1280,9 +1183,6 @@
       };
     }
 
-    // =========================================================================
-    // 9. EVENT LISTENERS & BOOTSTRAP
-    // =========================================================================
     document.getElementById("mirrorBtn").addEventListener("click", (e) => {
       state.mirrorVideo = !state.mirrorVideo;
       e.target.textContent = `Mirror: ${state.mirrorVideo ? "ON" : "OFF"}`;
@@ -1291,6 +1191,19 @@
     document.getElementById("toggleLandmarksBtn").addEventListener("click", () => {
       state.showSkeleton = !state.showSkeleton;
       document.getElementById("skeletonStateLabel").textContent = state.showSkeleton ? "ON" : "OFF";
+    });
+
+    document.getElementById("toggleBlurBtn").addEventListener("click", () => {
+      state.blurCamera = !state.blurCamera;
+      document.getElementById("blurStateLabel").textContent = state.blurCamera ? "ON" : "OFF";
+      videoEl.classList.toggle("cam-blur", state.blurCamera);
+      cvCanvas.classList.toggle("cam-blur", state.blurCamera);
+    });
+
+    document.getElementById("toggleBwBtn").addEventListener("click", () => {
+      state.bwMode = !state.bwMode;
+      document.getElementById("bwStateLabel").textContent = state.bwMode ? "ON" : "OFF";
+      mainWindowFrame.classList.toggle("bw-mode", state.bwMode);
     });
 
     document.getElementById("resumeAutoBtn").addEventListener("click", () => {
@@ -1314,7 +1227,6 @@
       updateActiveMemeDisplay(state.activePoseId, Boolean(state.manualOverridePoseId));
     });
 
-    // Boot sequence
     window.addEventListener("load", async () => {
       buildPoseSelectorButtons();
       updateActiveMemeDisplay("peace_sign", false);
