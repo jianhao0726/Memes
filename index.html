@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Facial Expression &amp; Gesture Meme Matcher</title>
+  <title>Facial Expression & Gesture Meme Matcher</title>
   <style>
     * {
       box-sizing: border-box;
@@ -107,11 +107,9 @@
       margin-top: 20px;
       display: flex;
       gap: 12px;
-      flex-wrap: wrap;
-      justify-content: center;
     }
 
-    button, select {
+    button {
       background: rgba(255, 255, 255, 0.1);
       color: #f8fafc;
       border: 1px solid rgba(255, 255, 255, 0.2);
@@ -123,76 +121,8 @@
       transition: background 0.2s ease;
     }
 
-    select option {
-      background: #0f172a;
-      color: #f8fafc;
-    }
-
     button:hover {
       background: rgba(255, 255, 255, 0.2);
-    }
-
-    button.primary {
-      background: rgba(56, 189, 248, 0.25);
-      border-color: rgba(56, 189, 248, 0.5);
-    }
-
-    button.recording {
-      background: rgba(239, 68, 68, 0.35);
-      border-color: #ef4444;
-      color: #fecaca;
-    }
-
-    /* Path A Dataset Recorder Panel (hidden by default) */
-    #recorder-panel {
-      margin-top: 16px;
-      width: 100%;
-      max-width: 960px;
-      background: rgba(255, 255, 255, 0.06);
-      backdrop-filter: blur(16px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 16px;
-      padding: 16px;
-      display: flex;
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    #recorder-panel.hidden {
-      display: none;
-    }
-
-    .recorder-row {
-      display: flex;
-      gap: 10px;
-      flex-wrap: wrap;
-      align-items: center;
-    }
-
-    #recorder-status {
-      font-size: 0.85rem;
-      color: #38bdf8;
-      font-weight: 600;
-    }
-
-    #class-counts {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      font-size: 0.78rem;
-      color: #cbd5e1;
-    }
-
-    .count-pill {
-      padding: 4px 10px;
-      border-radius: 999px;
-      background: rgba(255, 255, 255, 0.08);
-      border: 1px solid rgba(255, 255, 255, 0.1);
-    }
-
-    .count-pill.ready {
-      border-color: #22c55e;
-      color: #86efac;
     }
 
     /* Live Debug Panel */
@@ -245,7 +175,7 @@
 </head>
 <body>
   <header>
-    <h1>Expression &amp; Gesture Meme Matcher</h1>
+    <h1>Expression & Gesture Meme Matcher</h1>
     <div id="status-badge">Loading models...</div>
   </header>
 
@@ -256,7 +186,7 @@
         <span id="gesture-label">Gesture: None</span>
       </div>
       <div class="media-box">
-        <video id="webcam" autoplay playsinline muted></video>
+        <video id="webcam" autoplay playsinline></video>
       </div>
     </section>
 
@@ -266,27 +196,14 @@
         <span id="expression-label">neutral</span>
       </div>
       <div class="media-box">
-        <img id="meme" src="./memes/neutral.jpg" alt="Matched Meme" />
+        <img id="meme" src="" alt="Matched Meme" />
       </div>
     </section>
   </main>
 
   <div class="controls">
     <button id="toggle-debug">Hide Debug Panel</button>
-    <button id="toggle-recorder">Open Dataset Recorder (Path A)</button>
   </div>
-
-  <!-- Path A Dataset Recorder -->
-  <section id="recorder-panel" class="hidden">
-    <div class="recorder-row">
-      <select id="class-select"></select>
-      <button id="record-burst-btn" class="primary">Record 3s Burst (2s prep)</button>
-      <button id="clear-class-btn">Clear Selected Class</button>
-      <button id="download-dataset-btn">Download dataset.json (0)</button>
-    </div>
-    <div id="recorder-status">Pick a meme pose and click "Record 3s Burst" to collect 192-float training samples.</div>
-    <div id="class-counts"></div>
-  </section>
 
   <div id="debug-panel">Waiting for face...</div>
 
@@ -304,40 +221,7 @@
     const gestureLabel = document.getElementById('gesture-label');
     const debugPanel = document.getElementById('debug-panel');
     const toggleDebugBtn = document.getElementById('toggle-debug');
-    const toggleRecorderBtn = document.getElementById('toggle-recorder');
-    const recorderPanel = document.getElementById('recorder-panel');
-    const classSelect = document.getElementById('class-select');
-    const recordBurstBtn = document.getElementById('record-burst-btn');
-    const clearClassBtn = document.getElementById('clear-class-btn');
-    const downloadDatasetBtn = document.getElementById('download-dataset-btn');
-    const recorderStatus = document.getElementById('recorder-status');
-    const classCountsEl = document.getElementById('class-counts');
 
-    // 12 Path A training classes (matches train.py num_classes=12)
-    const MEME_CLASSES = [
-      { id: 0,  key: 'neutral',           label: '0 - Neutral (Idle)' },
-      { id: 1,  key: 'roll_safe',         label: '1 - Roll Safe (Thinking)' },
-      { id: 2,  key: 'surprised_pikachu', label: '2 - Surprised Pikachu' },
-      { id: 3,  key: 'home_alone',        label: '3 - Home Alone (Shocked)' },
-      { id: 4,  key: 'facepalm',          label: '4 - Facepalm' },
-      { id: 5,  key: 'thumbs_up',         label: '5 - Thumbs Up' },
-      { id: 6,  key: 'drake_no',          label: '6 - Drake No' },
-      { id: 7,  key: 'peace_out',         label: '7 - Peace Out' },
-      { id: 8,  key: 'rock_eyebrow',      label: '8 - Rock Eyebrow Raise' },
-      { id: 9,  key: 'sad_cat',           label: '9 - Sad / Crying Cat' },
-      { id: 10, key: 'shushing',          label: '10 - Shushing' },
-      { id: 11, key: 'mind_blown',        label: '11 - Mind Blown' }
-    ];
-
-    // Populate class dropdown
-    for (const c of MEME_CLASSES) {
-      const opt = document.createElement('option');
-      opt.value = c.id;
-      opt.textContent = c.label;
-      classSelect.appendChild(opt);
-    }
-
-    // UI Toggles
     toggleDebugBtn.addEventListener('click', () => {
       debugPanel.classList.toggle('hidden');
       toggleDebugBtn.textContent = debugPanel.classList.contains('hidden')
@@ -345,171 +229,10 @@
         : 'Hide Debug Panel';
     });
 
-    toggleRecorderBtn.addEventListener('click', () => {
-      recorderPanel.classList.toggle('hidden');
-      toggleRecorderBtn.textContent = recorderPanel.classList.contains('hidden')
-        ? 'Open Dataset Recorder (Path A)'
-        : 'Hide Dataset Recorder';
-    });
-
-    // Fallback to neutral.jpg if a category's image isn't added to public/memes/ yet
-    memeImg.addEventListener('error', () => {
-      if (!memeImg.src.endsWith('memes/neutral.jpg')) {
-        memeImg.src = './memes/neutral.jpg';
-      }
-    });
-
     let faceLandmarker;
     let gestureRecognizer;
     let lastVideoTime = -1;
     let currentCategory = '';
-
-    // Path A dataset storage
-    const dataset = [];
-    let isRecording = false;
-    let recordingLabel = 0;
-
-    function updateRecorderCounts() {
-      const counts = new Array(MEME_CLASSES.length).fill(0);
-      for (const row of dataset) counts[row.label]++;
-      downloadDatasetBtn.textContent = `Download dataset.json (${dataset.length})`;
-      classCountsEl.innerHTML = MEME_CLASSES.map(c => {
-        const n = counts[c.id];
-        const readyClass = n >= 100 ? 'ready' : '';
-        return `<span class="count-pill ${readyClass}">${c.key}: ${n}</span>`;
-      }).join('');
-    }
-    updateRecorderCounts();
-
-    recordBurstBtn.addEventListener('click', () => {
-      if (isRecording) return;
-      recordingLabel = Number(classSelect.value);
-      const className = MEME_CLASSES[recordingLabel].label;
-
-      recordBurstBtn.disabled = true;
-      recorderStatus.textContent = `Get ready for "${className}"... 2`;
-
-      setTimeout(() => {
-        recorderStatus.textContent = `Get ready for "${className}"... 1`;
-      }, 1000);
-
-      setTimeout(() => {
-        isRecording = true;
-        recordBurstBtn.classList.add('recording');
-        recordBurstBtn.textContent = 'Recording...';
-        recorderStatus.textContent = `RECORDING "${className}" — move your head/angle slightly!`;
-
-        setTimeout(() => {
-          isRecording = false;
-          recordBurstBtn.disabled = false;
-          recordBurstBtn.classList.remove('recording');
-          recordBurstBtn.textContent = 'Record 3s Burst (2s prep)';
-          recorderStatus.textContent = `Saved burst for "${className}". Aim for 150–250 samples per class.`;
-          updateRecorderCounts();
-        }, 3000);
-      }, 2000);
-    });
-
-    clearClassBtn.addEventListener('click', () => {
-      const targetId = Number(classSelect.value);
-      for (let i = dataset.length - 1; i >= 0; i--) {
-        if (dataset[i].label === targetId) dataset.splice(i, 1);
-      }
-      recorderStatus.textContent = `Cleared samples for ${MEME_CLASSES[targetId].label}.`;
-      updateRecorderCounts();
-    });
-
-    downloadDatasetBtn.addEventListener('click', () => {
-      if (dataset.length === 0) {
-        recorderStatus.textContent = 'Record at least one burst before downloading.';
-        return;
-      }
-      const blob = new Blob([JSON.stringify(dataset)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'dataset.json';
-      a.click();
-      URL.revokeObjectURL(url);
-    });
-
-    // Build exact 192-float scale-invariant feature vector for Path A
-    function extractFeatures192(faceResults, gestureResults) {
-      const vec = new Array(192).fill(0);
-
-      // 1) 52 Face Blendshapes (indices 0..51), sorted alphabetically by name
-      if (faceResults.faceBlendshapes && faceResults.faceBlendshapes.length > 0) {
-        const sorted = [...faceResults.faceBlendshapes[0].categories]
-          .sort((a, b) => a.categoryName.localeCompare(b.categoryName));
-        for (let i = 0; i < Math.min(52, sorted.length); i++) {
-          vec[i] = Number(sorted[i].score.toFixed(5));
-        }
-      }
-
-      // Organize detected hands into [Left, Right] slots
-      const hands = [null, null];
-      if (gestureResults.landmarks && gestureResults.landmarks.length > 0) {
-        for (let i = 0; i < gestureResults.landmarks.length; i++) {
-          const handed = gestureResults.handedness?.[i]?.[0]?.categoryName;
-          const slot = handed === 'Right' ? 1 : 0;
-          if (!hands[slot]) {
-            hands[slot] = gestureResults.landmarks[i];
-          } else if (!hands[1 - slot]) {
-            hands[1 - slot] = gestureResults.landmarks[i];
-          }
-        }
-      }
-
-      // 2) 126 Normalized Hand Landmarks (indices 52..177)
-      for (let h = 0; h < 2; h++) {
-        const lm = hands[h];
-        if (!lm) continue;
-        const wrist = lm[0];
-        const midBase = lm[9];
-        const scale = Math.hypot(
-          midBase.x - wrist.x,
-          midBase.y - wrist.y,
-          midBase.z - wrist.z
-        ) || 1;
-
-        const baseOffset = 52 + h * 63;
-        for (let i = 0; i < 21; i++) {
-          vec[baseOffset + i * 3 + 0] = Number(((lm[i].x - wrist.x) / scale).toFixed(5));
-          vec[baseOffset + i * 3 + 1] = Number(((lm[i].y - wrist.y) / scale).toFixed(5));
-          vec[baseOffset + i * 3 + 2] = Number(((lm[i].z - wrist.z) / scale).toFixed(5));
-        }
-      }
-
-      // 3) 2 Hand Presence Flags (indices 178..179)
-      vec[178] = hands[0] ? 1 : 0;
-      vec[179] = hands[1] ? 1 : 0;
-
-      // 4) 12 Hand-to-Face Anchor Distances (indices 180..191), normalized by eye width
-      const faceLm = faceResults.faceLandmarks?.[0];
-      const eyeDist = faceLm
-        ? (Math.hypot(faceLm[33].x - faceLm[263].x, faceLm[33].y - faceLm[263].y) || 0.1)
-        : 0.1;
-      const faceAnchors = faceLm ? [faceLm[1], faceLm[127], faceLm[356]] : null; // nose, left/right temple
-
-      for (let h = 0; h < 2; h++) {
-        const lm = hands[h];
-        const baseOffset = 180 + h * 6;
-        if (!lm || !faceAnchors) {
-          for (let k = 0; k < 6; k++) vec[baseOffset + k] = 2.0;
-          continue;
-        }
-        const handPts = [lm[8], lm[9]]; // index tip, palm center
-        let idx = 0;
-        for (const hp of handPts) {
-          for (const fa of faceAnchors) {
-            const dist = Math.hypot(hp.x - fa.x, hp.y - fa.y) / eyeDist;
-            vec[baseOffset + idx++] = Number(Math.min(2.0, dist).toFixed(5));
-          }
-        }
-      }
-
-      return vec;
-    }
 
     const TRACKED_SHAPES = [
       { name: 'cheekPuff',      threshold: 0.5 },
@@ -522,14 +245,14 @@
       { name: 'mouthSmileLeft', threshold: 0.5 }
     ];
 
-    // Live starter mapping (will be replaced by your trained ONNX model after training)
+    // Map MediaPipe hand gestures to your memes/ folder names
     const GESTURE_MAP = {
       Thumb_Up: 'thumbs_up',
       Thumb_Down: 'thumbs_down',
-      Victory: 'peace_out',
-      Open_Palm: 'drake_no',
+      Victory: 'peace',
+      Open_Palm: 'open_palm',
       Closed_Fist: 'fist',
-      Pointing_Up: 'roll_safe',
+      Pointing_Up: 'pointing_up',
       ILoveYou: 'love'
     };
 
@@ -562,59 +285,63 @@
       if (scores.cheekPuff > 0.5) return 'puffed_cheeks';
       if (scores.mouthPucker > 0.6) return 'kissy';
       if (scores.eyeBlinkLeft > 0.6 && scores.eyeBlinkRight < 0.2) return 'wink';
-      if (scores.jawOpen > 0.5 && scores.browInnerUp > 0.4) return 'surprised_pikachu';
+      if (scores.jawOpen > 0.5 && scores.browInnerUp > 0.4) return 'surprised';
       if (scores.browDownLeft > 0.5 && scores.browDownRight > 0.5) return 'angry';
-      if (scores.mouthFrownLeft > 0.4 && scores.mouthFrownRight > 0.4) return 'sad_cat';
+      if (scores.mouthFrownLeft > 0.4 && scores.mouthFrownRight > 0.4) return 'sad';
       if (scores.mouthSmileLeft > 0.5 && scores.mouthSmileRight > 0.5) return 'happy';
       return 'neutral';
     }
 
-    function loadMeme(category) {
+    async function loadMeme(category) {
       if (category === currentCategory) return;
       currentCategory = category;
-      statusBadge.textContent = category.replaceAll('_', ' ');
+      statusBadge.textContent = category.replace('_', ' ');
       expressionLabel.textContent = category;
-      memeImg.src = `./memes/${category}.jpg`;
+
+      try {
+        const res = await fetch(`/api/meme/${category}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.url) memeImg.src = data.url;
+        }
+      } catch (err) {
+        console.error('Failed to fetch meme:', err);
+      }
     }
 
     async function init() {
-      try {
-        const vision = await FilesetResolver.forVisionTasks(
-          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
-        );
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+      );
 
-        [faceLandmarker, gestureRecognizer] = await Promise.all([
-          FaceLandmarker.createFromOptions(vision, {
-            baseOptions: {
-              modelAssetPath:
-                "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
-              delegate: "GPU"
-            },
-            outputFaceBlendshapes: true,
-            runningMode: "VIDEO",
-            numFaces: 1
-          }),
-          GestureRecognizer.createFromOptions(vision, {
-            baseOptions: {
-              modelAssetPath:
-                "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task",
-              delegate: "GPU"
-            },
-            runningMode: "VIDEO",
-            numHands: 2
-          })
-        ]);
+      [faceLandmarker, gestureRecognizer] = await Promise.all([
+        FaceLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+            delegate: "GPU"
+          },
+          outputFaceBlendshapes: true,
+          runningMode: "VIDEO",
+          numFaces: 1
+        }),
+        GestureRecognizer.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task",
+            delegate: "GPU"
+          },
+          runningMode: "VIDEO",
+          numHands: 1
+        })
+      ]);
 
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-        video.srcObject = stream;
-        video.addEventListener('loadeddata', () => {
-          loadMeme('neutral');
-          predictWebcam();
-        });
-      } catch (err) {
-        statusBadge.textContent = 'Error: ' + err.message;
-        console.error(err);
-      }
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      video.srcObject = stream;
+      video.addEventListener('loadeddata', () => {
+        loadMeme('neutral');
+        predictWebcam();
+      });
     }
 
     function predictWebcam() {
@@ -624,14 +351,6 @@
 
         const faceResults = faceLandmarker.detectForVideo(video, now);
         const gestureResults = gestureRecognizer.detectForVideo(video, now);
-
-        // If Path A recording is active, capture this frame's 192-float vector
-        if (isRecording && faceResults.faceLandmarks && faceResults.faceLandmarks.length > 0) {
-          dataset.push({
-            label: recordingLabel,
-            features: extractFeatures192(faceResults, gestureResults)
-          });
-        }
 
         let detectedGesture = null;
         if (gestureResults.gestures && gestureResults.gestures.length > 0) {
