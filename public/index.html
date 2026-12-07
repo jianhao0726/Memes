@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Live Camera Meme Matcher</title>
+  <style>
+    body { font-family: sans-serif; display: flex; gap: 20px; padding: 20px; background: #111; color: #fff; }
+    video, img { width: 450px; height: 340px; object-fit: cover; border-radius: 12px; background: #222; }
+    .panel { display: flex; flex-direction: column; align-items: center; }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <h3>Live Camera</h3>
+    <video id="webcam" autoplay playsinline></video>
+    <p id="status">Loading AI model...</p>
+  </div>
+
+  <div class="panel">
+    <h3>Matched Meme</h3>
+    <img id="meme-display" alt="Waiting for expression..." />
+  </div>
+
+  <script type="module">
+    import { FilesetResolver, FaceLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/vision_bundle.js";
+
+    const video = document.getElementById('webcam');
+    const memeImg = document.getElementById('meme-display');
+    const statusText = document.getElementById('status');
+
+    let faceLandmarker;
+    let lastExpression = '';
+    let lastFetchTime = 0;
+    const COOLDOWN_MS = 2000; // Wait 2 seconds before switching memes
+
+    // 1. Initialize MediaPipe FaceLandmarker
+    async function init() {
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm"
+      );
+      faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+          delegate: "GPU"
+        },
+        outputFaceBlendshapes: true,
+        runningMode: "VIDEO",
+        numFaces: 1
+      });
+
+      // 2. Start Live Webcam
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      video.srcObject = stream;
+      video.addEventListener('loadeddata', predictLoop);
+      statusText.textContent = 'Camera ready! Make a face.';
+    }
+
+    // 3. Map MediaPipe blendshapes to your backend folder names
+    function getExpression(blendshapes) {
+      const scores = {};
+      for (const b of blendshapes) {
+        scores[b.categoryName] = b.score;
+      }
+
+      if (scores.mouthSmileLeft > 0.5 && scores.mouthSmileRight > 0.5) return 'happy';
+      if (scores.jawOpen > 0.5 && scores.browInnerUp > 0.4) return 'surprised';
+      if (scores.browDownLeft > 0.5 && scores.browDownRight > 0.5) return 'angry';
+      if (scores.eyeBlinkLeft > 0.6 && scores.eyeBlinkRight < 0.2) return 'wink';
+      return 'neutral';
+    }
+
+    // 4. Fetch matching meme from your backend
+    async function updateMeme(expression) {
+      const now = Date.now();
+      if (expression === lastExpression || (now - lastFetchTime) < COOLDOWN_MS) return;
+
+      lastExpression = expression;
+      lastFetchTime = now;
+      statusText.textContent = `Detected: ${expression.toUpperCase()}`;
+
+      try {
+        const res = await fetch(`/api/meme/${expression}`);
+        if (res.ok) {
+          const data = await res.json();
+          memeImg.src = data.memeUrl;
+        }
+      } catch (err) {
+        console.error('Failed to load meme:', err);
+      }
+    }
+
+    // 5. Real-time detection loop
+    function predictLoop() {
+      if (video.readyState >= 2) {
+        const results = faceLandmarker.detectForVideo(video, performance.now());
+        if (results.faceBlendshapes && results.faceBlendshapes.length > 0) {
+          const expression = getExpression(results.faceBlendshapes[0].categories);
+          updateMeme(expression);
+        }
+      }
+      requestAnimationFrame(predictLoop);
+    }
+
+    init();
+  </script>
+</body>
+</html>
