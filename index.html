@@ -1,36 +1,44 @@
-<script type="module">
-  import {
-    FilesetResolver,
-    FaceLandmarker,
-    GestureRecognizer
-  } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/vision_bundle.js";
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Live Camera Meme Matcher</title>
+  <style>
+    body { font-family: sans-serif; display: flex; gap: 20px; padding: 20px; background: #111; color: #fff; }
+    video, img { width: 450px; height: 340px; object-fit: cover; border-radius: 12px; background: #222; }
+    .panel { display: flex; flex-direction: column; align-items: center; }
+  </style>
+</head>
+<body>
+  <div class="panel">
+    <h3>Live Camera</h3>
+    <video id="webcam" autoplay playsinline></video>
+    <p id="status">Loading AI model...</p>
+  </div>
 
-  const video = document.getElementById('webcam');
-  const memeImg = document.getElementById('meme-display');
-  const statusText = document.getElementById('status');
+  <div class="panel">
+    <h3>Matched Meme</h3>
+    <img id="meme-display" alt="Waiting for expression..." />
+  </div>
 
-  let faceLandmarker;
-  let gestureRecognizer;
-  let lastTrigger = '';
-  let lastFetchTime = 0;
-  const COOLDOWN_MS = 2000;
+  <script type="module">
+    import { FilesetResolver, FaceLandmarker } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/vision_bundle.js";
 
-  // Map MediaPipe's built-in gesture names to your backend folder names
-  const GESTURE_TO_FOLDER = {
-    'Victory': 'peace',
-    'Thumb_Up': 'thumbs_up',
-    'Thumb_Down': 'thumbs_down',
-    'Closed_Fist': 'fist'
-  };
+    const video = document.getElementById('webcam');
+    const memeImg = document.getElementById('meme-display');
+    const statusText = document.getElementById('status');
 
-  // 1. Load both models in parallel
-  async function init() {
-    const vision = await FilesetResolver.forVisionTasks(
-      "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm"
-    );
+    let faceLandmarker;
+    let lastExpression = '';
+    let lastFetchTime = 0;
+    const COOLDOWN_MS = 2000; // Wait 2 seconds before switching memes
 
-    [faceLandmarker, gestureRecognizer] = await Promise.all([
-      FaceLandmarker.createFromOptions(vision, {
+    // 1. Initialize MediaPipe FaceLandmarker
+    async function init() {
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision/wasm"
+      );
+      faceLandmarker = await FaceLandmarker.createFromOptions(vision, {
         baseOptions: {
           modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
           delegate: "GPU"
@@ -38,86 +46,62 @@
         outputFaceBlendshapes: true,
         runningMode: "VIDEO",
         numFaces: 1
-      }),
-      GestureRecognizer.createFromOptions(vision, {
-        baseOptions: {
-          modelAssetPath: "https://storage.googleapis.com/mediapipe-models/gesture_recognizer/gesture_recognizer/float16/1/gesture_recognizer.task",
-          delegate: "GPU"
-        },
-        runningMode: "VIDEO",
-        numHands: 2
-      })
-    ]);
+      });
 
-    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-    video.srcObject = stream;
-    video.addEventListener('loadeddata', predictLoop);
-    statusText.textContent = 'Camera ready! Make a face or hand gesture.';
-  }
-
-  // 2. Check facial expression blendshapes
-  function getExpression(blendshapes) {
-    const scores = {};
-    for (const b of blendshapes) {
-      scores[b.categoryName] = b.score;
+      // 2. Start Live Webcam
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      video.srcObject = stream;
+      video.addEventListener('loadeddata', predictLoop);
+      statusText.textContent = 'Camera ready! Make a face.';
     }
 
-    if (scores.mouthSmileLeft > 0.5 && scores.mouthSmileRight > 0.5) return 'happy';
-    if (scores.jawOpen > 0.5 && scores.browInnerUp > 0.4) return 'surprised';
-    if (scores.browDownLeft > 0.5 && scores.browDownRight > 0.5) return 'angry';
-    if (scores.eyeBlinkLeft > 0.6 && scores.eyeBlinkRight < 0.2) return 'wink';
-    return 'neutral';
-  }
-
-  // 3. Fetch matching meme from your backend
-  async function updateMeme(trigger) {
-    const now = Date.now();
-    if (trigger === lastTrigger || (now - lastFetchTime) < COOLDOWN_MS) return;
-
-    lastTrigger = trigger;
-    lastFetchTime = now;
-    statusText.textContent = `Detected: ${trigger.toUpperCase()}`;
-
-    try {
-      const res = await fetch(`/api/meme/${trigger}`);
-      if (res.ok) {
-        const data = await res.json();
-        memeImg.src = data.memeUrl;
+    // 3. Map MediaPipe blendshapes to your backend folder names
+    function getExpression(blendshapes) {
+      const scores = {};
+      for (const b of blendshapes) {
+        scores[b.categoryName] = b.score;
       }
-    } catch (err) {
-      console.error('Failed to load meme:', err);
+
+      if (scores.mouthSmileLeft > 0.5 && scores.mouthSmileRight > 0.5) return 'happy';
+      if (scores.jawOpen > 0.5 && scores.browInnerUp > 0.4) return 'surprised';
+      if (scores.browDownLeft > 0.5 && scores.browDownRight > 0.5) return 'angry';
+      if (scores.eyeBlinkLeft > 0.6 && scores.eyeBlinkRight < 0.2) return 'wink';
+      return 'neutral';
     }
-  }
 
-  // 4. Real-time loop: check hand gestures first, then fall back to face
-  function predictLoop() {
-    if (video.readyState >= 2) {
-      const now = performance.now();
-      let detectedTrigger = null;
+    // 4. Fetch matching meme from your backend
+    async function updateMeme(expression) {
+      const now = Date.now();
+      if (expression === lastExpression || (now - lastFetchTime) < COOLDOWN_MS) return;
 
-      // Priority 1: Hand Gestures
-      const gestureResult = gestureRecognizer.recognizeForVideo(video, now);
-      if (gestureResult.gestures && gestureResult.gestures.length > 0) {
-        const topGesture = gestureResult.gestures[0][0];
-        if (topGesture.score > 0.6 && GESTURE_TO_FOLDER[topGesture.categoryName]) {
-          detectedTrigger = GESTURE_TO_FOLDER[topGesture.categoryName];
+      lastExpression = expression;
+      lastFetchTime = now;
+      statusText.textContent = `Detected: ${expression.toUpperCase()}`;
+
+      try {
+        const res = await fetch(`/api/meme/${expression}`);
+        if (res.ok) {
+          const data = await res.json();
+          memeImg.src = data.memeUrl;
+        }
+      } catch (err) {
+        console.error('Failed to load meme:', err);
+      }
+    }
+
+    // 5. Real-time detection loop
+    function predictLoop() {
+      if (video.readyState >= 2) {
+        const results = faceLandmarker.detectForVideo(video, performance.now());
+        if (results.faceBlendshapes && results.faceBlendshapes.length > 0) {
+          const expression = getExpression(results.faceBlendshapes[0].categories);
+          updateMeme(expression);
         }
       }
-
-      // Priority 2: Facial Expressions (if no mapped hand gesture was found)
-      if (!detectedTrigger) {
-        const faceResult = faceLandmarker.detectForVideo(video, now);
-        if (faceResult.faceBlendshapes && faceResult.faceBlendshapes.length > 0) {
-          detectedTrigger = getExpression(faceResult.faceBlendshapes[0].categories);
-        }
-      }
-
-      if (detectedTrigger) {
-        updateMeme(detectedTrigger);
-      }
+      requestAnimationFrame(predictLoop);
     }
-    requestAnimationFrame(predictLoop);
-  }
 
-  init();
-</script>
+    init();
+  </script>
+</body>
+</html>
