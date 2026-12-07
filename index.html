@@ -176,7 +176,7 @@
 </head>
 <body>
   <main class="workspace">
-    <!-- Left: Live Webcam + Green Bounding Box & Telemetry HUD -->
+    <!-- Left: Live Webcam + Face & Hand Bounding Boxes + Telemetry HUD -->
     <section class="cam-panel">
       <video id="webcam" autoplay playsinline muted></video>
       <canvas id="hud-canvas"></canvas>
@@ -190,6 +190,7 @@
 
   <div class="toolbar">
     <span id="status-line">Loading vision models...</span>
+    <button id="toggle-skeleton">Hide Hand Skeleton</button>
     <button id="toggle-recorder">Record Dataset (Path A)</button>
   </div>
 
@@ -201,7 +202,7 @@
       <button id="clear-class-btn">Clear Class</button>
       <button id="download-dataset-btn">Download dataset.json (0)</button>
     </div>
-    <div id="recorder-status">Pick a meme pose and click "Record 3s Burst" to collect 192-float training samples.</div>
+    <div id="recorder-status">Pick a meme pose (hand, face, or both) and click "Record 3s Burst" to collect 192-float samples.</div>
     <div id="class-counts"></div>
   </section>
 
@@ -218,6 +219,7 @@
     const memeImg = document.getElementById('meme-display');
     const statusLine = document.getElementById('status-line');
 
+    const toggleSkeletonBtn = document.getElementById('toggle-skeleton');
     const toggleRecorderBtn = document.getElementById('toggle-recorder');
     const recorderPanel = document.getElementById('recorder-panel');
     const classSelect = document.getElementById('class-select');
@@ -232,7 +234,18 @@
     let lastVideoTime = -1;
     let currentMeme = 'neutral';
     let lastSwitchTime = 0;
+    let showHandSkeleton = true;
     const SWITCH_COOLDOWN_MS = 400;
+
+    // 21-point MediaPipe hand skeleton connections
+    const HAND_CONNECTIONS = [
+      [0, 1], [1, 2], [2, 3], [3, 4],         // Thumb
+      [0, 5], [5, 6], [6, 7], [7, 8],         // Index
+      [0, 9], [9, 10], [10, 11], [11, 12],    // Middle
+      [0, 13], [13, 14], [14, 15], [15, 16],  // Ring
+      [0, 17], [17, 18], [18, 19], [19, 20],  // Pinky
+      [5, 9], [9, 13], [13, 17]               // Palm
+    ];
 
     // Fallback to neutral.jpg if a category image isn't in public/memes/ yet
     memeImg.addEventListener('error', () => {
@@ -241,7 +254,7 @@
       }
     });
 
-    // Starter gesture mapping (includes peace_sign like the reference screenshot)
+    // Built-in MediaPipe hand gestures mapped to meme filenames
     const GESTURE_TO_MEME = {
       Victory: 'peace_sign',
       Thumb_Up: 'thumbs_up',
@@ -274,6 +287,13 @@
       opt.textContent = c.label;
       classSelect.appendChild(opt);
     }
+
+    toggleSkeletonBtn.addEventListener('click', () => {
+      showHandSkeleton = !showHandSkeleton;
+      toggleSkeletonBtn.textContent = showHandSkeleton
+        ? 'Hide Hand Skeleton'
+        : 'Show Hand Skeleton';
+    });
 
     toggleRecorderBtn.addEventListener('click', () => {
       recorderPanel.classList.toggle('hidden');
@@ -314,7 +334,7 @@
         isRecording = true;
         recordBurstBtn.classList.add('recording');
         recordBurstBtn.textContent = 'Recording...';
-        recorderStatus.textContent = `RECORDING "${className}" — move your head/angle slightly!`;
+        recorderStatus.textContent = `RECORDING "${className}" — vary hand/head angle slightly!`;
 
         setTimeout(() => {
           isRecording = false;
@@ -448,8 +468,70 @@
       return { expr, conf, scores };
     }
 
-    // Draw the green face bounding box + top-left green telemetry text like the reference UI
-    function drawHud(faceLandmarks, activeLabel, confidence, scores, handCount) {
+    // Combined Hand + Face spatial meme matcher (works live before Path A training)
+    function detectCombinedPose(faceLm, scores, gestureResult) {
+      const handLms = gestureResult.landmarks || [];
+      const gestures = gestureResult.gestures || [];
+      if (handLms.length === 0) return null;
+
+      const topGestureObj = gestures[0]?.[0] || null;
+      const topName = topGestureObj && topGestureObj.score > 0.55 ? topGestureObj.categoryName : null;
+      const topScore = topGestureObj ? topGestureObj.score : 0;
+
+      if (faceLm) {
+        const eyeDist = Math.hypot(faceLm[33].x - faceLm[263].x, faceLm[33].y - faceLm[263].y) || 0.1;
+        const nose = faceLm[1];
+        const lips = faceLm[13];
+        const leftTemple = faceLm[127];
+        const rightTemple = faceLm[356];
+
+        // 2-hand spatial combos (Home Alone / Mind Blown)
+        if (handLms.length >= 2) {
+          const p0 = handLms[0][9];
+          const p1 = handLms[1][9];
+          const d0Temple = Math.min(Math.hypot(p0.x - leftTemple.x, p0.y - leftTemple.y), Math.hypot(p0.x - rightTemple.x, p0.y - rightTemple.y)) / eyeDist;
+          const d1Temple = Math.min(Math.hypot(p1.x - leftTemple.x, p1.y - rightTemple.y), Math.hypot(p1.x - rightTemple.x, p1.y - rightTemple.y)) / eyeDist;
+
+          if (d0Temple < 1.35 && d1Temple < 1.35) {
+            if ((scores.jawOpen || 0) > 0.45) {
+              return { label: 'home_alone', conf: 0.92, rawGesture: topName || 'Two_Hands_Face' };
+            }
+            return { label: 'mind_blown', conf: 0.88, rawGesture: topName || 'Two_Hands_Head' };
+          }
+        }
+
+        // 1-hand spatial combos (Facepalm / Shushing / Roll Safe)
+        const hand = handLms[0];
+        const indexTip = hand[8];
+        const palm = hand[9];
+        const palmToNose = Math.hypot(palm.x - nose.x, palm.y - nose.y) / eyeDist;
+        const tipToLips = Math.hypot(indexTip.x - lips.x, indexTip.y - lips.y) / eyeDist;
+        const tipToTemple = Math.min(
+          Math.hypot(indexTip.x - leftTemple.x, indexTip.y - leftTemple.y),
+          Math.hypot(indexTip.x - rightTemple.x, indexTip.y - rightTemple.y)
+        ) / eyeDist;
+
+        if (topName === 'Open_Palm' && palmToNose < 1.1) {
+          return { label: 'facepalm', conf: topScore, rawGesture: topName };
+        }
+        if (topName === 'Pointing_Up' && tipToLips < 0.85) {
+          return { label: 'shushing', conf: topScore, rawGesture: topName };
+        }
+        if (topName === 'Pointing_Up' && tipToTemple < 1.0) {
+          return { label: 'roll_safe', conf: topScore, rawGesture: topName };
+        }
+      }
+
+      // Standard single-hand gesture fallback (peace_sign, thumbs_up, drake_no, etc.)
+      if (topName && GESTURE_TO_MEME[topName]) {
+        return { label: GESTURE_TO_MEME[topName], conf: topScore, rawGesture: topName };
+      }
+
+      return null;
+    }
+
+    // Draw green face box, green hand boxes/skeletons, and top-left telemetry HUD
+    function drawHud(faceLandmarks, handLandmarksList, activeLabel, confidence, rawGesture, scores) {
       if (hudCanvas.width !== video.videoWidth || hudCanvas.height !== video.videoHeight) {
         hudCanvas.width = video.videoWidth || 640;
         hudCanvas.height = video.videoHeight || 480;
@@ -459,7 +541,7 @@
       const h = hudCanvas.height;
       hudCtx.clearRect(0, 0, w, h);
 
-      // 1. Draw green bounding box around detected face (mirrored to match video)
+      // 1. Green bounding box around face
       if (faceLandmarks && faceLandmarks.length > 0) {
         let minX = 1, minY = 1, maxX = 0, maxY = 0;
         for (const pt of faceLandmarks) {
@@ -481,7 +563,49 @@
         hudCtx.strokeRect(boxX, boxY, boxW, boxH);
       }
 
-      // 2. Draw top-left neon-green HUD readout
+      // 2. Green bounding box + 21-point skeleton for each detected hand
+      if (handLandmarksList && handLandmarksList.length > 0) {
+        for (const handLm of handLandmarksList) {
+          let minX = 1, minY = 1, maxX = 0, maxY = 0;
+          for (const pt of handLm) {
+            if (pt.x < minX) minX = pt.x;
+            if (pt.y < minY) minY = pt.y;
+            if (pt.x > maxX) maxX = pt.x;
+            if (pt.y > maxY) maxY = pt.y;
+          }
+
+          const pad = 0.04;
+          const boxX = (1 - Math.min(1, maxX + pad)) * w;
+          const boxY = Math.max(0, minY - pad) * h;
+          const boxW = (Math.min(1, maxX + pad) - Math.max(0, minX - pad)) * w;
+          const boxH = (Math.min(1, maxY + pad) - Math.max(0, minY - pad)) * h;
+
+          hudCtx.strokeStyle = '#39ff14';
+          hudCtx.lineWidth = 2.5;
+          hudCtx.strokeRect(boxX, boxY, boxW, boxH);
+
+          if (showHandSkeleton) {
+            // Draw finger bones
+            hudCtx.strokeStyle = 'rgba(57, 255, 20, 0.75)';
+            hudCtx.lineWidth = 2;
+            for (const [a, b] of HAND_CONNECTIONS) {
+              hudCtx.beginPath();
+              hudCtx.moveTo((1 - handLm[a].x) * w, handLm[a].y * h);
+              hudCtx.lineTo((1 - handLm[b].x) * w, handLm[b].y * h);
+              hudCtx.stroke();
+            }
+            // Draw 21 joint dots
+            hudCtx.fillStyle = '#39ff14';
+            for (const pt of handLm) {
+              hudCtx.beginPath();
+              hudCtx.arc((1 - pt.x) * w, pt.y * h, 3, 0, Math.PI * 2);
+              hudCtx.fill();
+            }
+          }
+        }
+      }
+
+      // 3. Top-left neon-green HUD readout
       hudCtx.textBaseline = 'top';
       hudCtx.shadowColor = 'rgba(0, 0, 0, 0.85)';
       hudCtx.shadowBlur = 4;
@@ -491,9 +615,9 @@
       hudCtx.fillText(activeLabel, 14, 14);
       hudCtx.fillText(confidence.toFixed(2), 14, 36);
 
-      // Live telemetry lines stacked down the left side
       const metrics = [
-        `hands: ${handCount}`,
+        `hands: ${handLandmarksList.length}`,
+        `gesture: ${rawGesture || 'none'}`,
         `smile: ${(scores.mouthSmileLeft || 0).toFixed(2)}`,
         `jaw_open: ${(scores.jawOpen || 0).toFixed(2)}`,
         `brow_up: ${(scores.browInnerUp || 0).toFixed(2)}`,
@@ -550,7 +674,7 @@
         const stream = await navigator.mediaDevices.getUserMedia({ video: true });
         video.srcObject = stream;
         video.addEventListener('loadeddata', () => {
-          statusLine.textContent = 'Live tracking active';
+          statusLine.textContent = 'Face + Hand tracking active';
           predictLoop();
         });
       } catch (err) {
@@ -568,10 +692,10 @@
         const faceResult = faceLandmarker.detectForVideo(video, now);
 
         const faceLm = faceResult.faceLandmarks?.[0] || null;
-        const handCount = gestureResult.landmarks ? gestureResult.landmarks.length : 0;
+        const handLms = gestureResult.landmarks || [];
 
-        // Capture Path A 192-float vector when recording is active
-        if (isRecording && faceLm) {
+        // Capture Path A 192-float vector when face OR hand is visible
+        if (isRecording && (faceLm || handLms.length > 0)) {
           dataset.push({
             label: recordingLabel,
             features: extractFeatures192(faceResult, gestureResult)
@@ -589,16 +713,16 @@
           scores = parsed.scores;
         }
 
-        // Hand gesture priority (e.g. peace_sign -> 1.00)
-        if (gestureResult.gestures && gestureResult.gestures.length > 0) {
-          const topGesture = gestureResult.gestures[0][0];
-          if (topGesture.score > 0.6 && GESTURE_TO_MEME[topGesture.categoryName]) {
-            activeLabel = GESTURE_TO_MEME[topGesture.categoryName];
-            activeConf = topGesture.score;
-          }
+        // Combined hand + face pose check (takes priority over face-only expression)
+        const handMatch = detectCombinedPose(faceLm, scores, gestureResult);
+        const rawGesture = gestureResult.gestures?.[0]?.[0]?.categoryName || null;
+
+        if (handMatch) {
+          activeLabel = handMatch.label;
+          activeConf = handMatch.conf;
         }
 
-        drawHud(faceLm, activeLabel, activeConf, scores, handCount);
+        drawHud(faceLm, handLms, activeLabel, activeConf, rawGesture, scores);
         updateMeme(activeLabel);
       }
       requestAnimationFrame(predictLoop);
