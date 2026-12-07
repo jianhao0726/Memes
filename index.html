@@ -3,28 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Facial Expression &amp; Gesture Meme Matcher</title>
+  <title>Live Camera Meme Matcher</title>
   <style>
     body {
-      font-family: system-ui, sans-serif;
-      background: #121212;
-      color: #fff;
+      font-family: sans-serif;
       display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 24px;
-      margin: 0;
-    }
-    .container {
-      display: flex;
-      gap: 24px;
       flex-wrap: wrap;
       justify-content: center;
-      margin-top: 16px;
+      gap: 20px;
+      padding: 20px;
+      margin: 0;
+      background: #111;
+      color: #fff;
     }
     video, img {
-      width: 360px;
-      height: 270px;
+      width: 450px;
+      height: 340px;
       object-fit: cover;
       border-radius: 12px;
       background: #222;
@@ -32,76 +26,42 @@
     video {
       transform: scaleX(-1); /* Mirror webcam */
     }
-    #status {
-      margin-top: 12px;
-      font-size: 18px;
-      font-weight: bold;
-    }
-
-    /* Live Debug Panel */
-    #debug-panel {
-      position: fixed;
-      bottom: 12px;
-      right: 12px;
-      width: 240px;
-      background: rgba(0, 0, 0, 0.8);
-      color: #fff;
-      font-family: monospace;
-      font-size: 12px;
-      padding: 10px 12px;
-      border-radius: 8px;
-      z-index: 1000;
-    }
-    .debug-row {
+    .panel {
       display: flex;
-      justify-content: space-between;
-      margin-bottom: 4px;
-    }
-    .debug-bar-bg {
-      width: 100%;
-      height: 6px;
-      background: #333;
-      border-radius: 3px;
-      margin-bottom: 8px;
-      overflow: hidden;
-    }
-    .debug-bar-fill {
-      height: 100%;
-      background: #4ea1ff;
-      transition: width 0.05s linear;
-    }
-    .debug-bar-fill.active {
-      background: #2ecc71; /* Turns green when threshold is met */
+      flex-direction: column;
+      align-items: center;
     }
   </style>
 </head>
 <body>
-  <h1>Expression Meme Matcher</h1>
-  <div id="status">Loading models...</div>
-
-  <div class="container">
+  <div class="panel">
+    <h3>Live Camera</h3>
     <video id="webcam" autoplay playsinline muted></video>
-    <img id="meme" src="./memes/neutral.jpg" alt="Meme" />
+    <p id="status">Loading AI model...</p>
   </div>
 
-  <div id="debug-panel">Waiting for face...</div>
+  <div class="panel">
+    <h3>Matched Meme</h3>
+    <img id="meme-display" src="./memes/neutral.jpg" alt="Waiting for expression..." />
+  </div>
 
   <script type="module">
     import {
+      FilesetResolver,
       FaceLandmarker,
-      HandLandmarker,
-      FilesetResolver
+      HandLandmarker
     } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 
     const video = document.getElementById('webcam');
-    const memeImg = document.getElementById('meme');
+    const memeImg = document.getElementById('meme-display');
     const statusText = document.getElementById('status');
-    const debugPanel = document.getElementById('debug-panel');
 
     let faceLandmarker;
     let handLandmarker;
     let lastVideoTime = -1;
-    let currentExpression = 'neutral';
+    let lastExpression = 'neutral';
+    let lastFetchTime = 0;
+    const COOLDOWN_MS = 2000; // Wait 2 seconds before switching memes
 
     // Fall back to neutral.jpg if a category's image isn't in public/memes/ yet
     memeImg.addEventListener('error', () => {
@@ -110,60 +70,7 @@
       }
     });
 
-    const TRACKED_SHAPES = [
-      { name: 'cheekPuff',      threshold: 0.5 },
-      { name: 'mouthPucker',    threshold: 0.6 },
-      { name: 'eyeBlinkLeft',   threshold: 0.6 },
-      { name: 'jawOpen',        threshold: 0.5 },
-      { name: 'browInnerUp',    threshold: 0.4 },
-      { name: 'browDownLeft',   threshold: 0.5 },
-      { name: 'mouthFrownLeft', threshold: 0.4 },
-      { name: 'mouthSmileLeft', threshold: 0.5 }
-    ];
-
-    function updateDebugPanel(scores, handCount) {
-      const bars = TRACKED_SHAPES.map(({ name, threshold }) => {
-        const val = scores[name] || 0;
-        const pct = Math.min(100, Math.round(val * 100));
-        const activeClass = val > threshold ? 'active' : '';
-        return `
-          <div class="debug-row">
-            <span>${name}</span>
-            <span>${val.toFixed(2)} / ${threshold}</span>
-          </div>
-          <div class="debug-bar-bg">
-            <div class="debug-bar-fill ${activeClass}" style="width: ${pct}%"></div>
-          </div>
-        `;
-      }).join('');
-
-      debugPanel.innerHTML = `
-        <div class="debug-row">
-          <span>handsDetected</span>
-          <span>${handCount}</span>
-        </div>
-        ${bars}
-      `;
-    }
-
-    function getExpression(blendshapes, handCount) {
-      const scores = {};
-      for (const b of blendshapes) {
-        scores[b.categoryName] = b.score;
-      }
-
-      updateDebugPanel(scores, handCount);
-
-      if (scores.cheekPuff > 0.5) return 'puffed_cheeks';
-      if (scores.mouthPucker > 0.6) return 'kissy';
-      if (scores.eyeBlinkLeft > 0.6 && scores.eyeBlinkRight < 0.2) return 'wink';
-      if (scores.jawOpen > 0.5 && scores.browInnerUp > 0.4) return 'surprised';
-      if (scores.browDownLeft > 0.5 && scores.browDownRight > 0.5) return 'angry';
-      if (scores.mouthFrownLeft > 0.4 && scores.mouthFrownRight > 0.4) return 'sad';
-      if (scores.mouthSmileLeft > 0.5 && scores.mouthSmileRight > 0.5) return 'happy';
-      return 'neutral';
-    }
-
+    // 1. Initialize MediaPipe FaceLandmarker + HandLandmarker
     async function init() {
       try {
         const vision = await FilesetResolver.forVisionTasks(
@@ -192,37 +99,60 @@
           })
         ]);
 
+        // 2. Start Live Webcam
         const stream = await navigator.mediaDevices.getUserMedia({ video: true });
         video.srcObject = stream;
         video.addEventListener('loadeddata', () => {
-          statusText.textContent = 'Expression: neutral';
-          predictWebcam();
+          statusText.textContent = 'Camera ready! Make a face.';
+          predictLoop();
         });
       } catch (err) {
-        statusText.textContent = 'Error: ' + err.message;
+        statusText.textContent = `Error: ${err.message}`;
         console.error(err);
       }
     }
 
-    function predictWebcam() {
-      if (video.currentTime !== lastVideoTime) {
+    // 3. Map MediaPipe blendshapes to your public/memes/ filenames
+    function getExpression(blendshapes) {
+      const scores = {};
+      for (const b of blendshapes) {
+        scores[b.categoryName] = b.score;
+      }
+
+      if (scores.mouthSmileLeft > 0.5 && scores.mouthSmileRight > 0.5) return 'happy';
+      if (scores.jawOpen > 0.5 && scores.browInnerUp > 0.4) return 'surprised';
+      if (scores.browDownLeft > 0.5 && scores.browDownRight > 0.5) return 'angry';
+      if (scores.eyeBlinkLeft > 0.6 && scores.eyeBlinkRight < 0.2) return 'wink';
+      return 'neutral';
+    }
+
+    // 4. Update matching meme from public/memes/
+    function updateMeme(expression) {
+      const now = Date.now();
+      if (expression === lastExpression || (now - lastFetchTime) < COOLDOWN_MS) return;
+
+      lastExpression = expression;
+      lastFetchTime = now;
+      statusText.textContent = `Detected: ${expression.toUpperCase()}`;
+      memeImg.src = `./memes/${expression}.jpg`;
+    }
+
+    // 5. Real-time detection loop
+    function predictLoop() {
+      if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
         lastVideoTime = video.currentTime;
         const now = performance.now();
 
         const faceResults = faceLandmarker.detectForVideo(video, now);
-        const handResults = handLandmarker.detectForVideo(video, now);
-        const handCount = handResults.landmarks ? handResults.landmarks.length : 0;
+        // Tracked now so Path A hand gestures can plug straight in
+        handLandmarker.detectForVideo(video, now);
 
         if (faceResults.faceBlendshapes && faceResults.faceBlendshapes.length > 0) {
-          const expression = getExpression(faceResults.faceBlendshapes[0].categories, handCount);
-          if (expression !== currentExpression) {
-            currentExpression = expression;
-            statusText.textContent = `Expression: ${expression}`;
-            memeImg.src = `./memes/${expression}.jpg`;
-          }
+          const expression = getExpression(faceResults.faceBlendshapes[0].categories);
+          updateMeme(expression);
         }
       }
-      requestAnimationFrame(predictWebcam);
+      requestAnimationFrame(predictLoop);
     }
 
     init();
