@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Meme Vision</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>Meme Vision</h1>
+      <span id="status">Starting webcam...</span>
+    </header>
+
+    <main class="split-screen">
+      <section class="panel">
+        <video id="webcam" autoplay playsinline muted></video>
+      </section>
+
+      <section class="panel">
+        <img id="meme-img" src="/memes/neutral.jpg" alt="Matched meme" />
+        <div id="meme-label">Neutral (Idle)</div>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
