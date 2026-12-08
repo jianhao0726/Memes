@@ -7,6 +7,9 @@ import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/o
 
 ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
 
+// Set to true if you also want the meme box empty when sitting neutrally
+const EMPTY_ON_NEUTRAL = false;
+
 // DOM elements
 const video = document.getElementById("webcam");
 const hudCanvas = document.getElementById("hud-canvas");
@@ -31,8 +34,9 @@ let gestureRecognizer = null;
 let onnxSession = null;
 let isInferencing = false;
 let lastVideoTime = -1;
-let currentMeme = "neutral";
+let currentMeme = null;
 let lastSwitchTime = 0;
+let lowConfFrames = 0;
 let showHandSkeleton = true;
 
 const SWITCH_COOLDOWN_MS = 350;
@@ -69,9 +73,7 @@ const HAND_CONNECTIONS = [
 async function detectAssetBase() {
   const probes = [
     { base: "./public", path: "./public/models/meme_classifier.onnx" },
-    { base: ".",        path: "./models/meme_classifier.onnx" },
-    { base: "./public", path: "./public/memes/neutral.jpg" },
-    { base: ".",        path: "./memes/neutral.jpg" }
+    { base: ".",        path: "./models/meme_classifier.onnx" }
   ];
 
   for (const probe of probes) {
@@ -85,32 +87,53 @@ async function detectAssetBase() {
   return "./public";
 }
 
-// Resilient meme image loader (tries .jpg -> .png -> .jpeg -> .webp)
+// Resilient meme image loader (tries .jpg -> .png -> .jpeg -> .webp, clears if none found)
 const IMAGE_EXTS = ["jpg", "png", "jpeg", "webp"];
-let loadingTrigger = "neutral";
+let loadingTrigger = null;
 let loadingExtIndex = 0;
+
+function clearMeme() {
+  currentMeme = null;
+  loadingTrigger = null;
+  if (!memeImg) return;
+  memeImg.style.display = "none";
+  memeImg.removeAttribute("src");
+}
 
 function loadMemeImage(trigger) {
   if (!memeImg) return;
   loadingTrigger = trigger;
   loadingExtIndex = 0;
   memeImg.src = `${assetBase}/memes/${trigger}.${IMAGE_EXTS[0]}`;
+  if (memeImg.complete && memeImg.naturalWidth > 0) {
+    memeImg.style.display = "block";
+  }
 }
 
 if (memeImg) {
+  memeImg.addEventListener("load", () => {
+    if (memeImg.getAttribute("src")) {
+      memeImg.style.display = "block";
+    }
+  });
+
   memeImg.addEventListener("error", () => {
+    if (!memeImg.getAttribute("src") || !loadingTrigger) return;
     loadingExtIndex += 1;
     if (loadingExtIndex < IMAGE_EXTS.length) {
       memeImg.src = `${assetBase}/memes/${loadingTrigger}.${IMAGE_EXTS[loadingExtIndex]}`;
-    } else if (loadingTrigger !== "neutral") {
-      loadMemeImage("neutral");
+    } else {
+      clearMeme();
     }
   });
 }
 
 function updateMeme(trigger, force = false) {
   const now = Date.now();
-  if (!force && (trigger === currentMeme || now - lastSwitchTime < SWITCH_COOLDOWN_MS)) {
+  if (
+    !force &&
+    (trigger === currentMeme || (currentMeme !== null && now - lastSwitchTime < SWITCH_COOLDOWN_MS))
+  ) {
     return;
   }
   currentMeme = trigger;
@@ -442,10 +465,8 @@ function drawHud(
 
 async function init() {
   try {
+    clearMeme();
     assetBase = await detectAssetBase();
-
-    // Force-load the neutral meme immediately using the resolved asset path
-    updateMeme("neutral", true);
 
     const vision = await FilesetResolver.forVisionTasks(
       "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
@@ -531,26 +552,36 @@ async function predictLoop() {
         dataset.push({ label: recordingLabel, features: features192 });
       }
 
-      let activeLabel = "neutral";
-      let activeConf = 0.0;
-
       if (onnxSession && (faceLm || handLms.length > 0)) {
         const pred = await predictWithOnnx(features192);
-        activeLabel = pred.label;
-        activeConf = pred.conf;
-        drawHud(faceLm, handLms, activeLabel, activeConf, rawGesture, scores, "ONNX");
-        if (pred.isStable) updateMeme(activeLabel);
+        drawHud(faceLm, handLms, pred.label, pred.conf, rawGesture, scores, "ONNX");
+
+        if (pred.isStable) {
+          lowConfFrames = 0;
+          if (EMPTY_ON_NEUTRAL && pred.label === "neutral") {
+            clearMeme();
+          } else {
+            updateMeme(pred.label);
+          }
+        } else if (pred.conf < CONFIDENCE_THRESHOLD) {
+          lowConfFrames += 1;
+          if (lowConfFrames >= SMOOTH_WINDOW) {
+            clearMeme();
+          }
+        }
       } else {
+        predictionHistory.length = 0;
+        lowConfFrames = 0;
         drawHud(
           faceLm,
           handLms,
-          activeLabel,
-          activeConf,
+          "none",
+          0.0,
           rawGesture,
           scores,
           onnxSession ? "IDLE" : "WAITING_ONNX"
         );
-        updateMeme("neutral");
+        clearMeme();
       }
     } finally {
       isInferencing = false;
