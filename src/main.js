@@ -11,8 +11,9 @@ ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/di
 // Set to true if you want the meme panel blank when sitting neutrally
 const EMPTY_ON_NEUTRAL = false;
 
-// Feature size expected by the 36-class ONNX model (Face + 2 Hands + Upper Body Pose + Motion)
-const FEATURE_DIM = 234;
+// Feature size expected by the 36-class ONNX model:
+// Face Blendshapes (52) + 2 Hands 3D Landmarks (126) + Hand Presence (2) + Hand-to-Face Distances (12) = 192
+const FEATURE_DIM = 192;
 
 // Supported image extensions (checked in order when no extension is specified)
 const IMAGE_EXTS = ["jpg", "png", "jpeg", "webp", "gif"];
@@ -125,8 +126,8 @@ let faceLandmarker = null;
 let gestureRecognizer = null;
 let poseLandmarker = null;
 let onnxSession = null;
-let onnxInputName = "input";
-let onnxOutputName = "output";
+let onnxInputName = "features";
+let onnxOutputName = "logits";
 let onnxReadyForClasses = false;
 let isInferencing = false;
 let lastVideoTime = -1;
@@ -157,6 +158,18 @@ const HAND_CONNECTIONS = [
 const UPPER_POSE_CONNECTIONS = [
   [11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24]
 ];
+
+// Keep meme display dimensions matched to the live camera box
+function syncMemeSizeToCamera() {
+  if (!video || !memeImg) return;
+  const rect = video.getBoundingClientRect();
+  if (rect.width > 0 && rect.height > 0) {
+    memeImg.style.width = `${Math.round(rect.width)}px`;
+    memeImg.style.height = `${Math.round(rect.height)}px`;
+  }
+}
+
+window.addEventListener("resize", syncMemeSizeToCamera);
 
 async function detectAssetBase() {
   const candidates = [
@@ -285,6 +298,7 @@ function loadMemeCandidates(candidates) {
 
   memeImg.onload = () => {
     if (reqId !== loadRequestId) return;
+    syncMemeSizeToCamera();
     memeImg.style.display = "block";
   };
 
@@ -429,8 +443,12 @@ function round5(v) {
   return Number((Number.isFinite(v) ? v : 0).toFixed(5));
 }
 
-// 234-float feature extractor: Face (52) + 2 Hands (126+2) + Hand-Face (12) + Upper Pose (30) + Motion (12)
-function extractFeatures234(faceResult, gestureResult, poseResult) {
+// 192-float feature extractor matching the trained ONNX model:
+// [0..51] Face blendshapes (52)
+// [52..177] Left & Right Hand 3D normalized landmarks (126)
+// [178..179] Hand presence flags (2)
+// [180..191] Hand-to-face anchor distances (12)
+function extractFeatures192(faceResult, gestureResult) {
   const vec = new Array(FEATURE_DIM).fill(0);
 
   // [0..51] Face blendshapes
@@ -493,55 +511,36 @@ function extractFeatures234(faceResult, gestureResult, poseResult) {
     }
   }
 
-  // [192..221] Upper-body PoseLandmarker (9 keypoints * 3 = 27 + presence + 2 geometry ratios)
-  const poseLm = poseResult?.landmarks?.[0] || null;
-  const POSE_INDICES = [0, 11, 12, 13, 14, 15, 16, 23, 24];
-  if (poseLm && poseLm.length > 24) {
-    const lSh = poseLm[11];
-    const rSh = poseLm[12];
-    const cx = (lSh.x + rSh.x) / 2;
-    const cy = (lSh.y + rSh.y) / 2;
-    const cz = (lSh.z + rSh.z) / 2;
-    const shWidth = dist2D(lSh, rSh) || 0.2;
+  return vec;
+}
 
-    let offset = 192;
-    for (const idx of POSE_INDICES) {
-      const p = poseLm[idx];
-      vec[offset++] = round5((p.x - cx) / shWidth);
-      vec[offset++] = round5((p.y - cy) / shWidth);
-      vec[offset++] = round5((p.z - cz) / shWidth);
+// Separate temporal motion tracker for live RULES fallback (waving, clapping)
+function computeMotionMetrics(gestureResult, poseResult) {
+  const hands = [null, null];
+  if (gestureResult.landmarks && gestureResult.landmarks.length > 0) {
+    for (let i = 0; i < gestureResult.landmarks.length; i++) {
+      const handed = gestureResult.handedness?.[i]?.[0]?.categoryName;
+      const slot = handed === "Right" ? 1 : 0;
+      if (!hands[slot]) hands[slot] = gestureResult.landmarks[i];
+      else if (!hands[1 - slot]) hands[1 - slot] = gestureResult.landmarks[i];
     }
-    vec[219] = 1; // pose present
-    // Cross-arm cue: average distance from each wrist to opposite elbow
-    const crossDist =
-      (dist2D(poseLm[15], poseLm[14]) + dist2D(poseLm[16], poseLm[13])) / (2 * shWidth);
-    vec[220] = round5(Math.min(3.0, crossDist));
-    // Shrug/Bow cue: vertical gap between nose and mid-shoulder line
-    vec[221] = round5((cy - poseLm[0].y) / shWidth);
-  } else {
-    vec[219] = 0;
-    vec[220] = 2.0;
-    vec[221] = 0.6;
   }
 
-  // [222..233] Temporal motion (waving, clapping, bow) + mouth/forehead contact distances
+  const poseLm = poseResult?.landmarks?.[0] || null;
   const lw = hands[0]?.[0] || (poseLm ? poseLm[15] : null);
   const rw = hands[1]?.[0] || (poseLm ? poseLm[16] : null);
   const curHandDist = hands[0] && hands[1] ? dist2D(hands[0][9], hands[1][9]) : 1.0;
-  const curNoseY = faceLm ? faceLm[1].y : poseLm ? poseLm[0].y : 0.5;
 
   motionHistory.push({
     lw: lw ? { x: lw.x, y: lw.y } : null,
     rw: rw ? { x: rw.x, y: rw.y } : null,
-    handDist: curHandDist,
-    noseY: curNoseY
+    handDist: curHandDist
   });
   if (motionHistory.length > MOTION_WINDOW) motionHistory.shift();
 
   let lwDx = 0, lwDy = 0, lwN = 0;
   let rwDx = 0, rwDy = 0, rwN = 0;
   let hdDelta = 0, minHd = curHandDist, hdN = 0;
-  let noseDy = 0, noseN = 0;
 
   for (let i = 1; i < motionHistory.length; i++) {
     const prev = motionHistory[i - 1];
@@ -559,42 +558,16 @@ function extractFeatures234(faceResult, gestureResult, poseResult) {
     hdDelta += Math.abs(cur.handDist - prev.handDist);
     if (cur.handDist < minHd) minHd = cur.handDist;
     hdN++;
-    noseDy += cur.noseY - prev.noseY;
-    noseN++;
   }
 
-  const mLwDx = lwN ? lwDx / lwN : 0;
-  const mLwDy = lwN ? lwDy / lwN : 0;
-  const mRwDx = rwN ? rwDx / rwN : 0;
-  const mRwDy = rwN ? rwDy / rwN : 0;
+  const leftSpeed = lwN ? Math.hypot(lwDx / lwN, lwDy / lwN) : 0;
+  const rightSpeed = rwN ? Math.hypot(rwDx / rwN, rwDy / rwN) : 0;
 
-  vec[222] = round5(mLwDx);
-  vec[223] = round5(mLwDy);
-  vec[224] = round5(Math.hypot(mLwDx, mLwDy));
-  vec[225] = round5(mRwDx);
-  vec[226] = round5(mRwDy);
-  vec[227] = round5(Math.hypot(mRwDx, mRwDy));
-  vec[228] = round5(hdN ? hdDelta / hdN : 0);
-  vec[229] = round5(Math.min(2.0, minHd));
-  vec[230] = round5(noseN ? noseDy / noseN : 0);
-  vec[231] = round5(curNoseY);
-
-  // Closest index tip to lips (shushing) & closest palm to forehead (headache/salute/face_palm)
-  let minMouthDist = 2.0;
-  let minForeheadDist = 2.0;
-  if (faceLm) {
-    const lips = faceLm[13];
-    const forehead = faceLm[10];
-    for (const lm of hands) {
-      if (!lm) continue;
-      minMouthDist = Math.min(minMouthDist, dist2D(lm[8], lips) / eyeDist);
-      minForeheadDist = Math.min(minForeheadDist, dist2D(lm[9], forehead) / eyeDist);
-    }
-  }
-  vec[232] = round5(Math.min(2.0, minMouthDist));
-  vec[233] = round5(Math.min(2.0, minForeheadDist));
-
-  return vec;
+  return {
+    maxHandSpeed: Math.max(leftSpeed, rightSpeed),
+    clapDelta: hdN ? hdDelta / hdN : 0,
+    minHandDist: Math.min(2.0, minHd)
+  };
 }
 
 // Finger state helper for live RULES fallback
@@ -706,7 +679,7 @@ function smoothPrediction(bestId, conf) {
 }
 
 // Live RULES fallback (used if ONNX model is missing or incompatible)
-function predictWithRules(faceLm, handLms, gestureResult, poseLm, scores, vec) {
+function predictWithRules(faceLm, handLms, gestureResult, poseLm, scores, motion) {
   const eyeDist = faceLm ? dist2D(faceLm[33], faceLm[263]) || 0.1 : 0.1;
 
   // 1. Two-hand interaction rules (folded hands, clapping, 2-hand heart)
@@ -714,9 +687,8 @@ function predictWithRules(faceLm, handLms, gestureResult, poseLm, scores, vec) {
     const [h1, h2] = handLms;
     const s = (dist2D(h1[0], h1[9]) + dist2D(h2[0], h2[9])) / 2 || 0.1;
     const palmDist = dist2D(h1[9], h2[9]) / s;
-    const clapMotion = vec[228];
 
-    if (clapMotion > 0.025 && vec[229] < 0.25) {
+    if (motion.clapDelta > 0.025 && motion.minHandDist < 0.25) {
       return smoothPrediction(CLASS_ID_BY_KEY.clapping_hands, 0.88);
     }
     if (palmDist < 0.75 && dist2D(h1[12], h2[12]) / s < 0.7) {
@@ -807,21 +779,23 @@ function predictWithRules(faceLm, handLms, gestureResult, poseLm, scores, vec) {
   }
 
   // 4. Hand signs (single or double hand)
-  const motionSpeed = Math.max(vec[224], vec[227]);
   const handMatches = [];
   for (let i = 0; i < handLms.length; i++) {
     const match = classifySingleHandRule(
       handLms[i],
       gestureResult.gestures?.[i]?.[0],
-      motionSpeed
+      motion.maxHandSpeed
     );
     if (match) handMatches.push(match);
   }
 
   if (handMatches.length > 0) {
-    // Two raised fists -> fighting stance
+    // Two raised fists -> fighting stance when held in guard near torso/face, else both-hand raised_fist
     if (handMatches.length === 2 && handMatches[0] === "raised_fist" && handMatches[1] === "raised_fist") {
-      return smoothPrediction(CLASS_ID_BY_KEY.fighting, 0.88);
+      const avgWristY = (handLms[0][0].y + handLms[1][0].y) / 2;
+      if (avgWristY > 0.35 && avgWristY < 0.85) {
+        return smoothPrediction(CLASS_ID_BY_KEY.fighting, 0.88);
+      }
     }
     const chosen = handMatches[0];
     return smoothPrediction(CLASS_ID_BY_KEY[chosen], 0.9);
@@ -855,8 +829,8 @@ function softmax(logits) {
   return exps.map((v) => v / sum);
 }
 
-async function predictWithOnnx(features234) {
-  const inputTensor = new ort.Tensor("float32", Float32Array.from(features234), [1, FEATURE_DIM]);
+async function predictWithOnnx(features192) {
+  const inputTensor = new ort.Tensor("float32", Float32Array.from(features192), [1, FEATURE_DIM]);
   const outputs = await onnxSession.run({ [onnxInputName]: inputTensor });
   const logits = outputs[onnxOutputName].data;
   const probs = softmax(logits);
@@ -1037,34 +1011,42 @@ async function init() {
           executionProviders: ["wasm"]
         });
         loadedModelUrl = url;
-        if (url.startsWith("./public/")) assetBase = "./public";
-        else assetBase = ".";
+        assetBase = url.startsWith("./public/") ? "./public" : ".";
         break;
-      } catch {
-        // Try alternate model path
+      } catch (err) {
+        console.warn(`[Meme Vision] Could not load ONNX from ${url}:`, err.message);
       }
     }
 
     if (onnxSession && loadedModelUrl) {
-      onnxInputName = onnxSession.inputNames?.[0] || "input";
-      onnxOutputName = onnxSession.outputNames?.[0] || "output";
+      onnxInputName = onnxSession.inputNames?.[0] || "features";
+      onnxOutputName = onnxSession.outputNames?.[0] || "logits";
 
-      const probe = new ort.Tensor("float32", new Float32Array(FEATURE_DIM), [1, FEATURE_DIM]);
-      const probeOut = await onnxSession.run({ [onnxInputName]: probe });
-      const outLen = probeOut[onnxOutputName]?.data?.length || 0;
+      try {
+        const probe = new ort.Tensor("float32", new Float32Array(FEATURE_DIM), [1, FEATURE_DIM]);
+        const probeOut = await onnxSession.run({ [onnxInputName]: probe });
+        const outLen = probeOut[onnxOutputName]?.data?.length || 0;
 
-      if (outLen === MEME_CLASSES.length) {
-        onnxReadyForClasses = true;
-        if (statusLine) {
-          statusLine.style.color = "#4ade80";
-          statusLine.textContent = "Custom 36-class ONNX model + Face/Hand/Pose HUD active";
+        if (outLen === MEME_CLASSES.length) {
+          onnxReadyForClasses = true;
+          if (statusLine) {
+            statusLine.style.color = "#4ade80";
+            statusLine.textContent = "Custom 36-class ONNX model (192 features) + Face/Hand/Pose HUD active";
+          }
+        } else {
+          onnxReadyForClasses = false;
+          if (statusLine) {
+            statusLine.style.color = "#4ade80";
+            statusLine.textContent =
+              `Live 36-class Rules active (ONNX output had ${outLen} classes; expected ${MEME_CLASSES.length})`;
+          }
         }
-      } else {
+      } catch (probeErr) {
         onnxReadyForClasses = false;
+        console.warn("[Meme Vision] ONNX dimension check failed, falling back to live rules:", probeErr.message);
         if (statusLine) {
           statusLine.style.color = "#4ade80";
-          statusLine.textContent =
-            `Live 36-class Rules active (ONNX output had ${outLen} classes; expected ${MEME_CLASSES.length})`;
+          statusLine.textContent = "Live 36-class Rules + Face/Hand/Pose HUD active";
         }
       }
     } else {
@@ -1078,7 +1060,10 @@ async function init() {
 
     const stream = await navigator.mediaDevices.getUserMedia({ video: true });
     video.srcObject = stream;
-    video.addEventListener("loadeddata", () => predictLoop());
+    video.addEventListener("loadeddata", () => {
+      syncMemeSizeToCamera();
+      predictLoop();
+    });
   } catch (err) {
     if (statusLine) {
       statusLine.style.color = "#f87171";
@@ -1112,17 +1097,18 @@ async function predictLoop() {
         }
       }
 
-      const features234 = extractFeatures234(faceResult, gestureResult, poseResult);
+      const features192 = extractFeatures192(faceResult, gestureResult);
+      const motion = computeMotionMetrics(gestureResult, poseResult);
 
       if (isRecording && (faceLm || handLms.length > 0 || poseLm)) {
-        dataset.push({ label: recordingLabel, features: features234 });
+        dataset.push({ label: recordingLabel, features: features192 });
       }
 
       if (faceLm || handLms.length > 0 || poseLm) {
         const useOnnx = onnxSession && onnxReadyForClasses;
         const pred = useOnnx
-          ? await predictWithOnnx(features234)
-          : predictWithRules(faceLm, handLms, gestureResult, poseLm, scores, features234);
+          ? await predictWithOnnx(features192)
+          : predictWithRules(faceLm, handLms, gestureResult, poseLm, scores, motion);
 
         drawHud(
           faceLm,
