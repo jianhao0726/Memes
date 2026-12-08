@@ -1,76 +1,48 @@
 <!DOCTYPE html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Meme Vision — 36-Class Gesture &amp; Expression Classifier</title>
-  <link rel="stylesheet" href="./style.css" />
-</head>
-<body>
-  <div class="app-shell">
-    <header class="app-header">
-      <div class="title-group">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Meme Vision</title>
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <main class="app">
+      <header class="app-header">
         <h1>Meme Vision</h1>
-        <p id="status-line">Initializing camera and models...</p>
-      </div>
-      <div class="toolbar">
-        <button id="toggle-skeleton" type="button" class="btn btn-secondary">
-          Hide Skeleton
-        </button>
-        <button id="toggle-recorder" type="button" class="btn btn-secondary">
-          Record More Data (Path A)
-        </button>
-      </div>
-    </header>
-
-    <section id="recorder-panel" class="recorder-panel hidden" aria-label="Dataset Recorder">
-      <div class="recorder-controls">
-        <label for="class-select" class="sr-only">Target Gesture Class</label>
-        <select id="class-select" class="select-input"></select>
-
-        <button id="record-burst-btn" type="button" class="btn btn-primary">
-          Record 3s Burst (2s prep)
-        </button>
-        <button id="clear-class-btn" type="button" class="btn btn-danger">
-          Clear Class
-        </button>
-        <button id="download-dataset-btn" type="button" class="btn btn-success">
-          Download dataset.json (0)
-        </button>
-      </div>
-      <p id="recorder-status" class="recorder-status">
-        Select a gesture class and record a 3-second burst.
-      </p>
-      <div id="class-counts" class="class-counts"></div>
-    </section>
-
-    <main class="stage-grid">
-      <section class="panel" aria-label="Live Camera">
-        <div class="panel-header">
-          <span class="panel-title">Live Camera</span>
-          <span class="panel-badge">HUD Tracking</span>
+        <div class="toolbar">
+          <button id="toggle-skeleton" type="button">Hide Hand Skeleton</button>
+          <button id="toggle-recorder" type="button">Record More Data (Path A)</button>
         </div>
-        <div class="media-box camera-box">
-          <video id="webcam" autoplay playsinline muted></video>
-          <canvas id="hud-canvas"></canvas>
+      </header>
+
+      <section class="stage">
+        <div class="panel camera-panel">
+          <div class="video-wrap">
+            <video id="webcam" autoplay playsinline muted></video>
+            <canvas id="hud-canvas"></canvas>
+          </div>
+        </div>
+
+        <div class="panel meme-panel">
+          <img id="meme-display" alt="Matched Meme" style="display: none;" />
         </div>
       </section>
 
-      <section class="panel" aria-label="Matched Meme">
-        <div class="panel-header">
-          <span class="panel-title">Matched Meme</span>
-          <span class="panel-badge">Auto-Routed</span>
+      <p id="status-line">Loading MediaPipe &amp; ONNX model...</p>
+
+      <section id="recorder-panel" class="recorder-panel hidden">
+        <div class="recorder-controls">
+          <select id="class-select" aria-label="Meme class"></select>
+          <button id="record-burst-btn" type="button">Record 3s Burst (2s prep)</button>
+          <button id="clear-class-btn" type="button">Clear Selected Class</button>
+          <button id="download-dataset-btn" type="button">Download dataset.json (0)</button>
         </div>
-        <div class="media-box meme-box">
-          <div class="meme-placeholder">
-            Perform a gesture or facial expression to trigger a meme
-          </div>
-          <img id="meme-display" alt="Matched meme" />
-        </div>
+        <p id="recorder-status">Select a class and record a 3-second burst.</p>
+        <div id="class-counts" class="class-counts"></div>
       </section>
     </main>
-  </div>
 
-  <script type="module" src="./main.js"></script>
-</body>
+    <script type="module" src="./src/main.js"></script>
+  </body>
 </html>
