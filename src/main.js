@@ -14,7 +14,10 @@ const EMPTY_ON_NEUTRAL = false;
 // Feature size expected by the 36-class ONNX model (Face + 2 Hands + Upper Body Pose + Motion)
 const FEATURE_DIM = 234;
 
-// Configure your meme filenames inside public/memes/ (extensions optional).
+// Supported image extensions (checked in order when no extension is specified)
+const IMAGE_EXTS = ["jpg", "png", "jpeg", "webp", "gif"];
+
+// Configure your meme filenames inside memes/ (extensions optional).
 // - Use { one: [...], both: [...] } for gestures that change by hand count.
 // - You can also add optional `left: [...]` and `right: [...]` pools if desired.
 // - Use a plain array ["file_1", "file_2"] for face/body classes that ignore hand count.
@@ -117,11 +120,13 @@ const recorderStatus = document.getElementById("recorder-status");
 const classCountsEl = document.getElementById("class-counts");
 
 // Runtime state
-let assetBase = "./public";
+let assetBase = ".";
 let faceLandmarker = null;
 let gestureRecognizer = null;
 let poseLandmarker = null;
 let onnxSession = null;
+let onnxInputName = "input";
+let onnxOutputName = "output";
 let onnxReadyForClasses = false;
 let isInferencing = false;
 let lastVideoTime = -1;
@@ -130,6 +135,7 @@ let currentMemeKey = null;
 let lastSwitchTime = 0;
 let lowConfFrames = 0;
 let showHandSkeleton = true;
+let loadRequestId = 0;
 
 const SWITCH_COOLDOWN_MS = 350;
 const SMOOTH_WINDOW = 5;
@@ -153,19 +159,26 @@ const UPPER_POSE_CONNECTIONS = [
 ];
 
 async function detectAssetBase() {
-  const probes = [
-    { base: "./public", path: "./public/models/meme_classifier.onnx" },
-    { base: ".",        path: "./models/meme_classifier.onnx" }
+  const candidates = [
+    { base: ".",        probe: "./models/meme_classifier.onnx" },
+    { base: "./public", probe: "./public/models/meme_classifier.onnx" },
+    { base: ".",        probe: "./memes/neutral_1.jpg" },
+    { base: "./public", probe: "./public/memes/neutral_1.jpg" }
   ];
-  for (const probe of probes) {
+
+  for (const { base, probe } of candidates) {
     try {
-      const res = await fetch(probe.path, { method: "HEAD" });
-      if (res.ok) return probe.base;
+      const res = await fetch(probe, { method: "HEAD" });
+      const contentType = res.headers.get("content-type") || "";
+      // Reject SPA index.html fallbacks that return 200 OK
+      if (res.ok && !contentType.includes("text/html")) {
+        return base;
+      }
     } catch {
-      // Try next path
+      // Try next candidate
     }
   }
-  return "./public";
+  return ".";
 }
 
 // Detect whether user is showing 0, 1 (left/right), or 2 hands
@@ -179,29 +192,43 @@ function detectHandMode(handLms, gestureResult) {
   return "one";
 }
 
+function getBucketOrder(handMode) {
+  if (handMode === "both") return ["both", "any", "one", "left", "right"];
+  if (handMode === "left") return ["left", "one", "any", "both"];
+  if (handMode === "right") return ["right", "one", "any", "both"];
+  if (handMode === "one") return ["one", "any", "left", "right", "both"];
+  return ["any", "one", "both", "left", "right"];
+}
+
 // Route class + handMode -> matching meme pool (left/right -> one -> any -> both)
 function resolveMemePool(classKey, handMode) {
   const entry = MEME_VARIANTS[classKey];
   if (!entry) return { bucket: "any", pool: [classKey] };
   if (Array.isArray(entry)) return { bucket: "any", pool: entry };
 
-  const order =
-    handMode === "both"
-      ? ["both", "any", "one", "left", "right"]
-      : handMode === "left"
-      ? ["left", "one", "any", "both"]
-      : handMode === "right"
-      ? ["right", "one", "any", "both"]
-      : handMode === "one"
-      ? ["one", "any", "left", "right", "both"]
-      : ["any", "one", "both", "left", "right"];
-
-  for (const bucket of order) {
+  for (const bucket of getBucketOrder(handMode)) {
     if (Array.isArray(entry[bucket]) && entry[bucket].length > 0) {
       return { bucket, pool: entry[bucket] };
     }
   }
   return { bucket: "any", pool: [classKey] };
+}
+
+// Build ordered fallback filenames across buckets in case a specific variant file is missing
+function getCandidateFiles(classKey, handMode) {
+  const entry = MEME_VARIANTS[classKey];
+  if (!entry) return [classKey];
+  if (Array.isArray(entry)) return [...entry];
+
+  const files = [];
+  for (const bucket of getBucketOrder(handMode)) {
+    if (Array.isArray(entry[bucket])) {
+      for (const name of entry[bucket]) {
+        if (!files.includes(name)) files.push(name);
+      }
+    }
+  }
+  return files.length > 0 ? files : [classKey];
 }
 
 function pickFromPool(stateKey, pool) {
@@ -216,48 +243,57 @@ function pickFromPool(stateKey, pool) {
   return chosen;
 }
 
-const IMAGE_EXTS = ["jpg", "png", "jpeg", "webp"];
-let loadingFile = null;
-let loadingExtIndex = 0;
-let loadingHasExt = false;
-
 function clearMeme() {
+  loadRequestId += 1;
   currentMemeKey = null;
-  loadingFile = null;
   if (!memeImg) return;
   memeImg.style.display = "none";
   memeImg.removeAttribute("src");
 }
 
-function loadMemeFile(filename) {
-  if (!memeImg || !filename) return;
-  loadingFile = filename;
-  loadingExtIndex = 0;
-  loadingHasExt = /\.[a-z0-9]+$/i.test(filename);
+function loadMemeCandidates(candidates) {
+  if (!memeImg || !candidates.length) return;
+  const reqId = ++loadRequestId;
 
-  memeImg.src = loadingHasExt
-    ? `${assetBase}/memes/${filename}`
-    : `${assetBase}/memes/${filename}.${IMAGE_EXTS[0]}`;
+  // Try detected assetBase first, then alternate base if needed
+  const bases = assetBase === "." ? [".", "./public"] : ["./public", "."];
+  const urls = [];
 
-  if (memeImg.complete && memeImg.naturalWidth > 0) {
-    memeImg.style.display = "block";
-  }
-}
-
-if (memeImg) {
-  memeImg.addEventListener("load", () => {
-    if (memeImg.getAttribute("src")) memeImg.style.display = "block";
-  });
-
-  memeImg.addEventListener("error", () => {
-    if (!memeImg.getAttribute("src") || !loadingFile) return;
-    if (!loadingHasExt && loadingExtIndex + 1 < IMAGE_EXTS.length) {
-      loadingExtIndex += 1;
-      memeImg.src = `${assetBase}/memes/${loadingFile}.${IMAGE_EXTS[loadingExtIndex]}`;
-    } else {
-      clearMeme();
+  for (const base of bases) {
+    for (const filename of candidates) {
+      if (/\.[a-z0-9]+$/i.test(filename)) {
+        urls.push(`${base}/memes/${filename}`);
+      } else {
+        for (const ext of IMAGE_EXTS) {
+          urls.push(`${base}/memes/${filename}.${ext}`);
+        }
+      }
     }
-  });
+  }
+
+  let idx = 0;
+
+  const tryNext = () => {
+    if (reqId !== loadRequestId) return;
+    if (idx >= urls.length) {
+      console.warn("[Meme Vision] None of these meme files could be loaded:", urls);
+      memeImg.style.display = "none";
+      return;
+    }
+    memeImg.src = urls[idx++];
+  };
+
+  memeImg.onload = () => {
+    if (reqId !== loadRequestId) return;
+    memeImg.style.display = "block";
+  };
+
+  memeImg.onerror = () => {
+    if (reqId !== loadRequestId) return;
+    tryNext();
+  };
+
+  tryNext();
 }
 
 function updateMeme(classKey, handMode, force = false) {
@@ -275,8 +311,10 @@ function updateMeme(classKey, handMode, force = false) {
 
   currentMemeKey = stateKey;
   lastSwitchTime = now;
+
   const chosen = pickFromPool(stateKey, pool);
-  loadMemeFile(chosen);
+  const fallbacks = getCandidateFiles(classKey, handMode).filter((f) => f !== chosen);
+  loadMemeCandidates(chosen ? [chosen, ...fallbacks] : fallbacks);
 }
 
 // Toolbar & dataset recorder controls
@@ -475,7 +513,8 @@ function extractFeatures234(faceResult, gestureResult, poseResult) {
     }
     vec[219] = 1; // pose present
     // Cross-arm cue: average distance from each wrist to opposite elbow
-    const crossDist = (dist2D(poseLm[15], poseLm[14]) + dist2D(poseLm[16], poseLm[13])) / (2 * shWidth);
+    const crossDist =
+      (dist2D(poseLm[15], poseLm[14]) + dist2D(poseLm[16], poseLm[13])) / (2 * shWidth);
     vec[220] = round5(Math.min(3.0, crossDist));
     // Shrug/Bow cue: vertical gap between nose and mid-shoulder line
     vec[221] = round5((cy - poseLm[0].y) / shWidth);
@@ -489,7 +528,7 @@ function extractFeatures234(faceResult, gestureResult, poseResult) {
   const lw = hands[0]?.[0] || (poseLm ? poseLm[15] : null);
   const rw = hands[1]?.[0] || (poseLm ? poseLm[16] : null);
   const curHandDist = hands[0] && hands[1] ? dist2D(hands[0][9], hands[1][9]) : 1.0;
-  const curNoseY = faceLm ? faceLm[1].y : (poseLm ? poseLm[0].y : 0.5);
+  const curNoseY = faceLm ? faceLm[1].y : poseLm ? poseLm[0].y : 0.5;
 
   motionHistory.push({
     lw: lw ? { x: lw.x, y: lw.y } : null,
@@ -666,11 +705,11 @@ function smoothPrediction(bestId, conf) {
   };
 }
 
-// Live RULES fallback (works immediately before you train your 36-class ONNX model)
+// Live RULES fallback (used if ONNX model is missing or incompatible)
 function predictWithRules(faceLm, handLms, gestureResult, poseLm, scores, vec) {
   const eyeDist = faceLm ? dist2D(faceLm[33], faceLm[263]) || 0.1 : 0.1;
 
-  // 1. Two-hand interaction rules (folded hands, clapping, 2-hand heart, fighting)
+  // 1. Two-hand interaction rules (folded hands, clapping, 2-hand heart)
   if (handLms.length >= 2) {
     const [h1, h2] = handLms;
     const s = (dist2D(h1[0], h1[9]) + dist2D(h2[0], h2[9])) / 2 || 0.1;
@@ -697,32 +736,33 @@ function predictWithRules(faceLm, handLms, gestureResult, poseLm, scores, vec) {
     const lips = faceLm[13];
     const nose = faceLm[1];
     const forehead = faceLm[10];
+    const browCorners = [faceLm[54], faceLm[284]];
     const temples = [faceLm[54], faceLm[284], faceLm[127], faceLm[356]];
     const eyes = [faceLm[33], faceLm[263]];
 
     for (const lm of handLms) {
       const f = getFingerStates(lm);
-      if (f.index && f.middleCurled && f.ringCurled && dist2D(lm[8], lips) / eyeDist < 0.55) {
+      if (f.index && f.middleCurled && f.ringCurled && dist2D(lm[8], lips) / eyeDist < 0.5) {
         return smoothPrediction(CLASS_ID_BY_KEY.shushing, 0.9);
       }
-      if (f.index && f.middle && f.ring && dist2D(lm[9], nose) / eyeDist < 0.65) {
+      if (f.index && f.middle && f.ring && dist2D(lm[9], nose) / eyeDist < 0.55) {
         return smoothPrediction(CLASS_ID_BY_KEY.face_palm, 0.88);
       }
       if (
         f.index && f.middle && f.ring && f.pinky &&
-        dist2D(lm[8], faceLm[54]) / eyeDist < 0.65 &&
+        browCorners.some((bc) => dist2D(lm[8], bc) / eyeDist < 0.6) &&
         lm[0].y > lm[8].y
       ) {
         return smoothPrediction(CLASS_ID_BY_KEY.salute, 0.84);
       }
       if (
-        dist2D(lm[9], forehead) / eyeDist < 0.85 ||
-        temples.some((t) => dist2D(lm[9], t) / eyeDist < 0.8)
+        dist2D(lm[9], forehead) / eyeDist < 0.72 ||
+        temples.some((t) => dist2D(lm[9], t) / eyeDist < 0.7)
       ) {
         return smoothPrediction(CLASS_ID_BY_KEY.headache, 0.86);
       }
       const sadFace = ((scores.mouthFrownLeft || 0) + (scores.mouthFrownRight || 0)) / 2 > 0.25;
-      if (sadFace && eyes.some((e) => dist2D(lm[8], e) / eyeDist < 0.55)) {
+      if (sadFace && eyes.some((e) => dist2D(lm[8], e) / eyeDist < 0.5)) {
         return smoothPrediction(CLASS_ID_BY_KEY.cry, 0.82);
       }
     }
@@ -779,7 +819,7 @@ function predictWithRules(faceLm, handLms, gestureResult, poseLm, scores, vec) {
   }
 
   if (handMatches.length > 0) {
-    // Two raised fists near chest/face -> fighting stance
+    // Two raised fists -> fighting stance
     if (handMatches.length === 2 && handMatches[0] === "raised_fist" && handMatches[1] === "raised_fist") {
       return smoothPrediction(CLASS_ID_BY_KEY.fighting, 0.88);
     }
@@ -817,8 +857,9 @@ function softmax(logits) {
 
 async function predictWithOnnx(features234) {
   const inputTensor = new ort.Tensor("float32", Float32Array.from(features234), [1, FEATURE_DIM]);
-  const outputs = await onnxSession.run({ features: inputTensor });
-  const probs = softmax(outputs.logits.data);
+  const outputs = await onnxSession.run({ [onnxInputName]: inputTensor });
+  const logits = outputs[onnxOutputName].data;
+  const probs = softmax(logits);
 
   let bestId = 0;
   for (let i = 1; i < probs.length; i++) {
@@ -984,15 +1025,35 @@ async function init() {
       })
     ]);
 
-    try {
-      onnxSession = await ort.InferenceSession.create(
-        `${assetBase}/models/meme_classifier.onnx`,
-        { executionProviders: ["wasm"] }
-      );
-      const probe = new ort.Tensor("float32", new Float32Array(FEATURE_DIM), [1, FEATURE_DIM]);
-      const probeOut = await onnxSession.run({ features: probe });
+    const modelUrls =
+      assetBase === "."
+        ? ["./models/meme_classifier.onnx", "./public/models/meme_classifier.onnx"]
+        : ["./public/models/meme_classifier.onnx", "./models/meme_classifier.onnx"];
 
-      if (probeOut.logits.data.length === MEME_CLASSES.length) {
+    let loadedModelUrl = null;
+    for (const url of modelUrls) {
+      try {
+        onnxSession = await ort.InferenceSession.create(url, {
+          executionProviders: ["wasm"]
+        });
+        loadedModelUrl = url;
+        if (url.startsWith("./public/")) assetBase = "./public";
+        else assetBase = ".";
+        break;
+      } catch {
+        // Try alternate model path
+      }
+    }
+
+    if (onnxSession && loadedModelUrl) {
+      onnxInputName = onnxSession.inputNames?.[0] || "input";
+      onnxOutputName = onnxSession.outputNames?.[0] || "output";
+
+      const probe = new ort.Tensor("float32", new Float32Array(FEATURE_DIM), [1, FEATURE_DIM]);
+      const probeOut = await onnxSession.run({ [onnxInputName]: probe });
+      const outLen = probeOut[onnxOutputName]?.data?.length || 0;
+
+      if (outLen === MEME_CLASSES.length) {
         onnxReadyForClasses = true;
         if (statusLine) {
           statusLine.style.color = "#4ade80";
@@ -1003,16 +1064,16 @@ async function init() {
         if (statusLine) {
           statusLine.style.color = "#4ade80";
           statusLine.textContent =
-            "Live 36-class Rules active (retrain ONNX with 234 features & 36 classes to switch)";
+            `Live 36-class Rules active (ONNX output had ${outLen} classes; expected ${MEME_CLASSES.length})`;
         }
       }
-    } catch (modelErr) {
+    } else {
       onnxReadyForClasses = false;
       if (statusLine) {
         statusLine.style.color = "#4ade80";
         statusLine.textContent = "Live 36-class Rules + Face/Hand/Pose HUD active";
       }
-      console.warn("ONNX model incompatible or missing, using live rules:", modelErr);
+      console.warn("ONNX model not found at ./models/ or ./public/models/, using live rules.");
     }
 
     const stream = await navigator.mediaDevices.getUserMedia({ video: true });
