@@ -10,6 +10,11 @@ ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/di
 // Set to true if you also want the meme box empty when sitting neutrally
 const EMPTY_ON_NEUTRAL = false;
 
+// Edit these filenames to match your actual files in public/memes/ (extensions optional)
+const MEME_VARIANTS = {
+  neutral: ["neutral_1", "neutral_2", "neutral_3"]
+};
+
 // DOM elements
 const video = document.getElementById("webcam");
 const hudCanvas = document.getElementById("hud-canvas");
@@ -43,6 +48,7 @@ const SWITCH_COOLDOWN_MS = 350;
 const SMOOTH_WINDOW = 5;
 const CONFIDENCE_THRESHOLD = 0.6;
 const predictionHistory = [];
+const lastVariantByTrigger = {};
 
 // Must match the exact 12 class IDs trained in meme_classifier.onnx
 const MEME_CLASSES = [
@@ -87,14 +93,28 @@ async function detectAssetBase() {
   return "./public";
 }
 
+function pickMemeFile(trigger) {
+  const list = MEME_VARIANTS[trigger];
+  if (!list || list.length === 0) return trigger;
+  if (list.length === 1) return list[0];
+
+  const prev = lastVariantByTrigger[trigger];
+  const candidates = list.filter((name) => name !== prev);
+  const pool = candidates.length > 0 ? candidates : list;
+  const chosen = pool[Math.floor(Math.random() * pool.length)];
+  lastVariantByTrigger[trigger] = chosen;
+  return chosen;
+}
+
 // Resilient meme image loader (tries .jpg -> .png -> .jpeg -> .webp, clears if none found)
 const IMAGE_EXTS = ["jpg", "png", "jpeg", "webp"];
-let loadingTrigger = null;
+let loadingFile = null;
 let loadingExtIndex = 0;
+let loadingHasExt = false;
 
 function clearMeme() {
   currentMeme = null;
-  loadingTrigger = null;
+  loadingFile = null;
   if (!memeImg) return;
   memeImg.style.display = "none";
   memeImg.removeAttribute("src");
@@ -102,9 +122,14 @@ function clearMeme() {
 
 function loadMemeImage(trigger) {
   if (!memeImg) return;
-  loadingTrigger = trigger;
+  loadingFile = pickMemeFile(trigger);
   loadingExtIndex = 0;
-  memeImg.src = `${assetBase}/memes/${trigger}.${IMAGE_EXTS[0]}`;
+  loadingHasExt = /\.[a-z0-9]+$/i.test(loadingFile);
+
+  memeImg.src = loadingHasExt
+    ? `${assetBase}/memes/${loadingFile}`
+    : `${assetBase}/memes/${loadingFile}.${IMAGE_EXTS[0]}`;
+
   if (memeImg.complete && memeImg.naturalWidth > 0) {
     memeImg.style.display = "block";
   }
@@ -118,10 +143,10 @@ if (memeImg) {
   });
 
   memeImg.addEventListener("error", () => {
-    if (!memeImg.getAttribute("src") || !loadingTrigger) return;
-    loadingExtIndex += 1;
-    if (loadingExtIndex < IMAGE_EXTS.length) {
-      memeImg.src = `${assetBase}/memes/${loadingTrigger}.${IMAGE_EXTS[loadingExtIndex]}`;
+    if (!memeImg.getAttribute("src") || !loadingFile) return;
+    if (!loadingHasExt && loadingExtIndex + 1 < IMAGE_EXTS.length) {
+      loadingExtIndex += 1;
+      memeImg.src = `${assetBase}/memes/${loadingFile}.${IMAGE_EXTS[loadingExtIndex]}`;
     } else {
       clearMeme();
     }
