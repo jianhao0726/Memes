@@ -7,13 +7,32 @@ import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/o
 
 ort.env.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/";
 
-// Set to true if you also want the meme box empty when sitting neutrally
+// Set to true if you want the meme panel empty when sitting neutrally
 const EMPTY_ON_NEUTRAL = false;
 
-// Edit these filenames to match your actual files in public/memes/ (extensions optional)
+// Edit these filenames to match your exact files inside public/memes/ (extensions optional)
 const MEME_VARIANTS = {
-  neutral: ["neutral_1", "neutral_2", "neutral_3"]
+  neutral:   ["neutral_1", "neutral_2", "neutral_3", "neutral_4", "neutral_5"],
+  surprise:  ["surprise_1", "surprise_2", "surprise_3", "surprise_4", "surprise_5"],
+  thumbs_up: ["thumbs_1", "thumbs_2", "thumbs_3", "thumbs_4", "thumbs_5"],
+  smile:     ["smile_1", "smile_2", "smile_3", "smile_4", "smile_5"],
+  love:      ["love_1", "love_2", "love_3", "love_4", "love_5"],
+  headache:  ["headache_1", "headache_2", "headache_3", "headache_4", "headache_5"],
+  fuck:      ["fuck_1", "fuck_2", "fuck_3", "fuck_4", "fuck_5"]
 };
+
+// Your 7 classes (used for both live rules and recording/retraining ONNX)
+const MEME_CLASSES = [
+  { id: 0, key: "neutral",   label: "0 - Neutral Face" },
+  { id: 1, key: "surprise",  label: "1 - Surprise (Mouth Open)" },
+  { id: 2, key: "thumbs_up", label: "2 - Thumbs Up" },
+  { id: 3, key: "smile",     label: "3 - Smile" },
+  { id: 4, key: "love",      label: "4 - Love (Heart Sign)" },
+  { id: 5, key: "headache",  label: "5 - Headache (Hand on Head)" },
+  { id: 6, key: "fuck",      label: "6 - Middle Finger (1 or 2 Hands)" }
+];
+
+const CLASS_ID_BY_KEY = Object.fromEntries(MEME_CLASSES.map((c) => [c.key, c.id]));
 
 // DOM elements
 const video = document.getElementById("webcam");
@@ -37,6 +56,7 @@ let assetBase = "./public";
 let faceLandmarker = null;
 let gestureRecognizer = null;
 let onnxSession = null;
+let onnxReadyForClasses = false;
 let isInferencing = false;
 let lastVideoTime = -1;
 let currentMeme = null;
@@ -49,22 +69,6 @@ const SMOOTH_WINDOW = 5;
 const CONFIDENCE_THRESHOLD = 0.6;
 const predictionHistory = [];
 const lastVariantByTrigger = {};
-
-// Must match the exact 12 class IDs trained in meme_classifier.onnx
-const MEME_CLASSES = [
-  { id: 0,  key: "neutral",           label: "0 - Neutral (Idle)" },
-  { id: 1,  key: "roll_safe",         label: "1 - Roll Safe (Thinking)" },
-  { id: 2,  key: "surprised_pikachu", label: "2 - Surprised Pikachu" },
-  { id: 3,  key: "home_alone",        label: "3 - Home Alone (Shocked)" },
-  { id: 4,  key: "facepalm",          label: "4 - Facepalm" },
-  { id: 5,  key: "thumbs_up",         label: "5 - Thumbs Up" },
-  { id: 6,  key: "drake_no",          label: "6 - Drake No" },
-  { id: 7,  key: "peace_sign",        label: "7 - Peace Sign" },
-  { id: 8,  key: "rock_eyebrow",      label: "8 - Rock Eyebrow Raise" },
-  { id: 9,  key: "sad_cat",           label: "9 - Sad / Crying Cat" },
-  { id: 10, key: "shushing",          label: "10 - Shushing" },
-  { id: 11, key: "mind_blown",        label: "11 - Mind Blown" }
-];
 
 const HAND_CONNECTIONS = [
   [0, 1], [1, 2], [2, 3], [3, 4],
@@ -166,7 +170,7 @@ function updateMeme(trigger, force = false) {
   loadMemeImage(trigger);
 }
 
-// Optional toolbar & dataset recorder controls
+// Toolbar & dataset recorder controls
 const dataset = [];
 let isRecording = false;
 let recordingLabel = 0;
@@ -269,7 +273,7 @@ if (downloadDatasetBtn && recorderStatus) {
   });
 }
 
-// 192-float scale-invariant feature extractor matching dataset.json
+// 192-float scale-invariant feature extractor for dataset.json / ONNX
 function extractFeatures192(faceResult, gestureResult) {
   const vec = new Array(192).fill(0);
 
@@ -340,6 +344,165 @@ function extractFeatures192(faceResult, gestureResult) {
   return vec;
 }
 
+// Geometry helpers for instant rule-based detection of the 7 poses
+function dist2D(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+function isMiddleFinger(lm) {
+  const wrist = lm[0];
+  const midDist = dist2D(lm[12], wrist);
+  const midPipDist = dist2D(lm[10], wrist);
+  const idxDist = dist2D(lm[8], wrist);
+  const rngDist = dist2D(lm[16], wrist);
+  const pnkDist = dist2D(lm[20], wrist);
+
+  const midExtended = midDist > midPipDist * 1.2;
+  const idxCurled = idxDist < dist2D(lm[6], wrist) * 1.15;
+  const rngCurled = rngDist < dist2D(lm[14], wrist) * 1.15;
+  const pnkCurled = pnkDist < dist2D(lm[18], wrist) * 1.15;
+  const midClearlyLongest =
+    midDist > idxDist * 1.2 &&
+    midDist > rngDist * 1.2 &&
+    midDist > pnkDist * 1.2;
+
+  return midExtended && idxCurled && rngCurled && pnkCurled && midClearlyLongest;
+}
+
+function isHeartSign(handLms) {
+  // Two-hand heart: index tips meet at top, thumb tips meet at bottom, wrists apart
+  if (handLms.length === 2) {
+    const [h1, h2] = handLms;
+    const scale = (dist2D(h1[0], h1[9]) + dist2D(h2[0], h2[9])) / 2 || 0.1;
+    const indexClose = dist2D(h1[8], h2[8]) / scale < 0.75;
+    const thumbClose = dist2D(h1[4], h2[4]) / scale < 0.75;
+    const wristsApart = dist2D(h1[0], h2[0]) / scale > 0.85;
+    if (indexClose && thumbClose && wristsApart) return true;
+  }
+
+  // One-hand finger heart: thumb tip & index tip pinched, other 3 fingers curled
+  for (const lm of handLms) {
+    const wrist = lm[0];
+    const scale = dist2D(wrist, lm[9]) || 0.1;
+    const pinch = dist2D(lm[4], lm[8]) / scale < 0.35;
+    const midCurled = dist2D(lm[12], wrist) < dist2D(lm[10], wrist) * 1.12;
+    const rngCurled = dist2D(lm[16], wrist) < dist2D(lm[14], wrist) * 1.12;
+    const pnkCurled = dist2D(lm[20], wrist) < dist2D(lm[18], wrist) * 1.12;
+    const thumbNearTop = lm[4].y < lm[5].y + scale * 0.25;
+    if (pinch && midCurled && rngCurled && pnkCurled && thumbNearTop) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function isThumbsUp(handLms, gestureResult) {
+  const gestures = gestureResult.gestures || [];
+  for (const handGestures of gestures) {
+    if (handGestures?.[0]?.categoryName === "Thumb_Up" && handGestures[0].score >= 0.55) {
+      return true;
+    }
+  }
+
+  for (const lm of handLms) {
+    const wrist = lm[0];
+    const thumbUp = lm[4].y < lm[3].y && lm[3].y < lm[2].y && lm[4].y < lm[5].y;
+    const idxCurled = dist2D(lm[8], wrist) < dist2D(lm[6], wrist) * 1.1;
+    const midCurled = dist2D(lm[12], wrist) < dist2D(lm[10], wrist) * 1.1;
+    const rngCurled = dist2D(lm[16], wrist) < dist2D(lm[14], wrist) * 1.1;
+    const pnkCurled = dist2D(lm[20], wrist) < dist2D(lm[18], wrist) * 1.1;
+    if (thumbUp && idxCurled && midCurled && rngCurled && pnkCurled) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+function isHeadache(faceLm, handLms) {
+  if (!faceLm || handLms.length === 0) return false;
+  const eyeDist = dist2D(faceLm[33], faceLm[263]) || 0.1;
+  // Forehead center (10), upper forehead sides (54, 284), left/right temples (127, 356)
+  const headAnchors = [faceLm[10], faceLm[54], faceLm[284], faceLm[127], faceLm[356]];
+
+  for (const lm of handLms) {
+    const handPts = [lm[9], lm[8], lm[12]];
+    for (const hp of handPts) {
+      for (const anchor of headAnchors) {
+        if (dist2D(hp, anchor) / eyeDist < 0.9) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+function smoothPrediction(bestId, conf) {
+  predictionHistory.push(bestId);
+  if (predictionHistory.length > SMOOTH_WINDOW) predictionHistory.shift();
+
+  const counts = {};
+  let stableId = bestId;
+  let maxVotes = 0;
+  for (const id of predictionHistory) {
+    counts[id] = (counts[id] || 0) + 1;
+    if (counts[id] > maxVotes) {
+      maxVotes = counts[id];
+      stableId = id;
+    }
+  }
+
+  return {
+    label: MEME_CLASSES[stableId]?.key || "neutral",
+    conf,
+    isStable: maxVotes >= 3 && conf >= CONFIDENCE_THRESHOLD
+  };
+}
+
+function predictWithRules(faceLm, handLms, gestureResult, scores) {
+  // 1. Middle finger (either one or both hands)
+  if (handLms.some(isMiddleFinger)) {
+    return smoothPrediction(CLASS_ID_BY_KEY.fuck, 0.95);
+  }
+
+  // 2. Heart sign (2-hand heart or 1-hand finger heart)
+  if (isHeartSign(handLms)) {
+    return smoothPrediction(CLASS_ID_BY_KEY.love, 0.92);
+  }
+
+  // 3. Thumbs up
+  if (isThumbsUp(handLms, gestureResult)) {
+    return smoothPrediction(CLASS_ID_BY_KEY.thumbs_up, 0.92);
+  }
+
+  // 4. Headache (hand resting on forehead or temple)
+  if (isHeadache(faceLm, handLms)) {
+    return smoothPrediction(CLASS_ID_BY_KEY.headache, 0.88);
+  }
+
+  // 5. Surprise (shocked mouth open)
+  const jawOpen = scores.jawOpen || 0;
+  const browUp = scores.browInnerUp || 0;
+  if (jawOpen > 0.42 || (jawOpen > 0.32 && browUp > 0.25)) {
+    return smoothPrediction(CLASS_ID_BY_KEY.surprise, Math.min(0.98, 0.65 + jawOpen * 0.5));
+  }
+
+  // 6. Smile
+  const smileScore = ((scores.mouthSmileLeft || 0) + (scores.mouthSmileRight || 0)) / 2;
+  if (smileScore > 0.4) {
+    return smoothPrediction(CLASS_ID_BY_KEY.smile, Math.min(0.98, 0.65 + smileScore * 0.4));
+  }
+
+  // 7. Neutral face
+  if (faceLm) {
+    return smoothPrediction(CLASS_ID_BY_KEY.neutral, 0.85);
+  }
+
+  return { label: "none", conf: 0, isStable: false };
+}
+
 function softmax(logits) {
   const maxLogit = Math.max(...logits);
   const exps = Array.from(logits, (v) => Math.exp(v - maxLogit));
@@ -357,25 +520,7 @@ async function predictWithOnnx(features192) {
     if (probs[i] > probs[bestId]) bestId = i;
   }
 
-  predictionHistory.push(bestId);
-  if (predictionHistory.length > SMOOTH_WINDOW) predictionHistory.shift();
-
-  const counts = {};
-  let stableId = bestId;
-  let maxVotes = 0;
-  for (const id of predictionHistory) {
-    counts[id] = (counts[id] || 0) + 1;
-    if (counts[id] > maxVotes) {
-      maxVotes = counts[id];
-      stableId = id;
-    }
-  }
-
-  return {
-    label: MEME_CLASSES[stableId]?.key || "neutral",
-    conf: probs[stableId] || 0,
-    isStable: maxVotes >= 3 && (probs[stableId] || 0) >= CONFIDENCE_THRESHOLD
-  };
+  return smoothPrediction(bestId, probs[bestId] || 0);
 }
 
 function drawHud(
@@ -470,11 +615,12 @@ function drawHud(
   hudCtx.fillText(activeLabel, 14, 14);
   hudCtx.fillText(confidence.toFixed(2), 14, 36);
 
+  const smileAvg = ((scores.mouthSmileLeft || 0) + (scores.mouthSmileRight || 0)) / 2;
   const metrics = [
     `engine: ${modelMode}`,
     `hands: ${handLandmarksList.length}`,
     `gesture: ${rawGesture || "none"}`,
-    `smile: ${(scores.mouthSmileLeft || 0).toFixed(2)}`,
+    `smile: ${smileAvg.toFixed(2)}`,
     `jaw_open: ${(scores.jawOpen || 0).toFixed(2)}`,
     `brow_up: ${(scores.browInnerUp || 0).toFixed(2)}`
   ];
@@ -524,16 +670,32 @@ async function init() {
         `${assetBase}/models/meme_classifier.onnx`,
         { executionProviders: ["wasm"] }
       );
-      if (statusLine) {
-        statusLine.style.color = "#4ade80";
-        statusLine.textContent = "Custom ONNX model + HUD active";
+
+      // Verify whether the loaded ONNX model matches the 7 new classes
+      const probe = new ort.Tensor("float32", new Float32Array(192), [1, 192]);
+      const probeOut = await onnxSession.run({ features: probe });
+      const numModelClasses = probeOut.logits.data.length;
+
+      if (numModelClasses === MEME_CLASSES.length) {
+        onnxReadyForClasses = true;
+        if (statusLine) {
+          statusLine.style.color = "#4ade80";
+          statusLine.textContent = "Custom 7-class ONNX model + HUD active";
+        }
+      } else {
+        onnxReadyForClasses = false;
+        if (statusLine) {
+          statusLine.style.color = "#4ade80";
+          statusLine.textContent = `Live 7-pose Rules active (existing ONNX has ${numModelClasses} classes; record & retrain for 7 to enable ONNX)`;
+        }
       }
     } catch (modelErr) {
+      onnxReadyForClasses = false;
       if (statusLine) {
-        statusLine.style.color = "#facc15";
-        statusLine.textContent = `Model missing at ${assetBase}/models/meme_classifier.onnx`;
+        statusLine.style.color = "#4ade80";
+        statusLine.textContent = "Live 7-pose Rules + HUD active";
       }
-      console.warn("ONNX model failed to load:", modelErr);
+      console.warn("ONNX model not loaded, using live rules:", modelErr);
     }
 
     const stream = await navigator.mediaDevices.getUserMedia({ video: true });
@@ -577,9 +739,21 @@ async function predictLoop() {
         dataset.push({ label: recordingLabel, features: features192 });
       }
 
-      if (onnxSession && (faceLm || handLms.length > 0)) {
-        const pred = await predictWithOnnx(features192);
-        drawHud(faceLm, handLms, pred.label, pred.conf, rawGesture, scores, "ONNX");
+      if (faceLm || handLms.length > 0) {
+        const useOnnx = onnxSession && onnxReadyForClasses;
+        const pred = useOnnx
+          ? await predictWithOnnx(features192)
+          : predictWithRules(faceLm, handLms, gestureResult, scores);
+
+        drawHud(
+          faceLm,
+          handLms,
+          pred.label,
+          pred.conf,
+          rawGesture,
+          scores,
+          useOnnx ? "ONNX" : "RULES"
+        );
 
         if (pred.isStable) {
           lowConfFrames = 0;
@@ -597,15 +771,7 @@ async function predictLoop() {
       } else {
         predictionHistory.length = 0;
         lowConfFrames = 0;
-        drawHud(
-          faceLm,
-          handLms,
-          "none",
-          0.0,
-          rawGesture,
-          scores,
-          onnxSession ? "IDLE" : "WAITING_ONNX"
-        );
+        drawHud(faceLm, handLms, "none", 0.0, rawGesture, scores, "IDLE");
         clearMeme();
       }
     } finally {
